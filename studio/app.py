@@ -186,21 +186,21 @@ def _resolve_listen_port() -> int:
 
 
 def _open_app_window(url: str) -> None:
+    """Open the Studio UI in the OS default browser.
+
+    Previously this hard-coded Edge/Chrome in ``--app`` mode; users expect
+    their system default browser (Chrome, Firefox, Edge, ...) instead.
+    ``os.startfile`` hands the URL to the registered http handler -- exactly
+    the default browser; ``webbrowser.open`` covers non-Windows and the
+    rare no-default-handler fallback.
+    """
     time.sleep(1.2)
     if os.name == "nt":
-        browser_candidates = [
-            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / r"Microsoft\Edge\Application\msedge.exe",
-            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / r"Microsoft\Edge\Application\msedge.exe",
-            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / r"Google\Chrome\Application\chrome.exe",
-            Path(os.environ.get("LOCALAPPDATA", "")) / r"Google\Chrome\Application\chrome.exe",
-        ]
-        for b in browser_candidates:
-            if b.is_file():
-                try:
-                    subprocess.Popen([str(b), f"--app={url}", "--window-size=1400,920"])
-                    return
-                except Exception:
-                    pass
+        try:
+            os.startfile(url)  # Windows-only: ShellExecute -> default browser
+            return
+        except OSError:
+            pass
     webbrowser.open(url)
 
 
