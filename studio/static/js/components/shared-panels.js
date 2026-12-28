@@ -712,6 +712,23 @@ export function populateRefmodSelects() {
   if (state.video.submode === 'shots') invokeAction('renderShotCards');
 }
 
+export function injectPrefixNoiseAugControl() {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  const grid = document.getElementById('pvSpectral')?.closest?.('div')?.parentElement;
+  if (!grid || document.getElementById('pvPrefixNoiseAug')) return;
+  grid.appendChild(Object.assign(document.createElement('div'), { innerHTML: '<div class="lbl">前置噪声增强 (--prefix-noise-aug · v0.6.0+)</div><input type="number" id="pvPrefixNoiseAug" class="mono" min="0" max="0.5" step="0.05" placeholder="0 = 关" style="width:100%;padding:6px 8px;" oninput="onPrefixNoiseAugInput(this.value)" /><div class="hint" id="pvPrefixNoiseAugHint" style="font-size:11px;opacity:.72;margin-top:3px;">对全部图像参考前置加噪 (0~0.5)，增强参考多样性</div>' }));
+}
+
+export function onPrefixNoiseAugInput(rawVal) {
+  const s = String(rawVal ?? '').trim();
+  let v = Number(s); v = !Number.isFinite(v) || v < 0 ? 0 : Math.min(v, 0.5);
+  const inp = document.getElementById('pvPrefixNoiseAug');
+  if (inp && s !== '' && Number(inp.value) !== v) inp.value = String(v);
+  state.video.prefixNoiseAug = s === '' ? '' : String(v);
+  if (typeof globalThis.markProCustom === 'function') globalThis.markProCustom();
+  invokeAction('schedulePreview');
+}
+
 export function refreshCompatibilitySelects() {
   const m = appStatus?.models || {};
   const loras = m.available_loras || [];
@@ -811,6 +828,10 @@ export function refreshCompatibilitySelects() {
     (v === 'on' && caps.spectral === false)
     || (v === 'speed' && caps.spectral_speed === false)
   ));
+  injectPrefixNoiseAugControl();
+  const pnaOff = caps.prefix_noise_aug === false, pnaInp = document.getElementById('pvPrefixNoiseAug'), pnaHint = document.getElementById('pvPrefixNoiseAugHint');
+  if (pnaInp) pnaInp.disabled = pnaOff;
+  if (pnaHint) pnaHint.textContent = pnaOff ? `需 tela v0.6.0+（当前本机为 tela ${appStatus?.env?.doctor?.tela_version || '未知'}），已禁用` : '对全部图像参考前置加噪 (0~0.5)，增强参考多样性';
   gateSelect(['pvSampler'], 'auto', v => (
     (v === 'res_multistep' && caps.res_multistep === false)
     || (['euler_ancestral', 'dpmpp_2m', 'dpmpp_2m_sde', 'er_sde', 'dpmpp_3m_sde'].includes(v) && caps.multistep_samplers === false)
@@ -1731,6 +1752,7 @@ registerActions({
   _serializeExtraLoras,
   populateRefmodSelects,
   refreshCompatibilitySelects,
+  onPrefixNoiseAugInput,
   syncStepCacheKnobVisibility,
   updateImgEngineBadge,
   autoRecipeLabel,

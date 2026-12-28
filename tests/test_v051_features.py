@@ -566,7 +566,7 @@ class AntiRepetitionAndReleaseV041Tests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         self.assertEqual(studio_app.STUDIO_VERSION, "0.5.9")
         self.assertEqual(studio_app.RECOMMENDED_TELA_VERSION, "0.5.1")
-        self.assertEqual(studio_app.BEST_TELA_VERSION, "0.5.26")
+        self.assertEqual(studio_app.BEST_TELA_VERSION, "0.6.1")
         bat_txt = (root / "启动Tela创作中台.bat").read_text(encoding="utf-8")
         self.assertIn("Tela Studio v0.5.9", bat_txt)
         for loc in ("en.json", "zh-CN.json", "zh-TW.json"):
@@ -668,7 +668,9 @@ class ReleaseV043AndTela058Tests(unittest.TestCase):
         caps_0525 = studio_app.compute_tela_capabilities("0.5.25")
         self.assertTrue(caps_0525["recommend_upgrade_best"])
         caps_0526 = studio_app.compute_tela_capabilities("0.5.26")
-        self.assertFalse(caps_0526["recommend_upgrade_best"])
+        # BEST_TELA_VERSION is now 0.6.1 (tela 0.6.x adaptation), so 0.5.26
+        # legitimately recommends an upgrade to the best engine.
+        self.assertTrue(caps_0526["recommend_upgrade_best"])
 
         caps_051 = studio_app.compute_tela_capabilities("0.5.1")
         self.assertFalse(caps_051["needs_upgrade"])

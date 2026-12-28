@@ -159,6 +159,7 @@ export function renderShotCards() {
     const shotRefCountBadge = shotRefs.length ? `<span class="badge b-blue mono" data-i18n-skip>ref ×${shotRefs.length}</span>` : '';
     const shotRefStripHtml = `<div class="shot-ref-strip">
       <button type="button" class="btn btn-sm" onclick="pickFile('shotRef:${i}')">+ 本镜参考图</button>
+      <button type="button" class="btn btn-sm" onclick="openShotGlobalPicker(${i})">+ 从全局参考图</button>
       ${shotRefs.map((rp, rIdx) => {
         const rm = shotRefMetas[rIdx] || {};
         const nm = rm.name || _shotBaseName(rp);
@@ -376,6 +377,142 @@ export async function applyDetectedCutsFromVideo(videoPath) {
   }
 }
 
+/* ---------- Global reference picker (mount ordered global images onto one shot) ---------- */
+
+let _sgpShotIdx = -1;
+const _sgpSel = [];
+
+function _sgpIsAudioItem(it) {
+  return it?.media_type === 'audio' || /\.(wav|mp3|m4a|flac|ogg|aac)$/i.test(it?.path || it?.name || '');
+}
+
+/* Mirrors renderShotsGlobalRefs() numbering so <Picture N> badges match the global list. */
+function _sgpGlobalImages() {
+  const list = Array.isArray(state.video.shotsRefs) ? state.video.shotsRefs : [];
+  const out = [];
+  let pNum = 0;
+  list.forEach((it, gi) => {
+    if (_sgpIsAudioItem(it)) return;
+    out.push({ it, gi, tag: `<Picture ${++pNum}>` });
+  });
+  return out;
+}
+
+function _sgpEnsureUI() {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  if (document.getElementById('shotGlobalPickerModal')) return;
+  const holder = document.createElement('div');
+  holder.innerHTML = `<div class="mask" id="shotGlobalPickerModal" onclick="if(event.target===this)closeModal('shotGlobalPickerModal')">
+  <div class="modal" style="max-width:620px;">
+    <div class="modal-h">
+      <div>
+        <div style="font-size:15.5px;font-weight:700;">从全局参考图选择</div>
+        <div class="sub" id="sgpSub">勾选图片并调整顺序，应用后写入本镜参考图</div>
+      </div>
+      <button class="btn btn-sm" onclick="closeModal('shotGlobalPickerModal')">关闭</button>
+    </div>
+    <div class="modal-b" id="sgpBody"></div>
+    <div style="flex-shrink:0;display:flex;gap:8px;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--line);">
+      <button type="button" class="btn" onclick="closeModal('shotGlobalPickerModal')">取消</button>
+      <button type="button" class="btn btn-blue" onclick="sgpApply()">应用</button>
+    </div>
+  </div>
+</div>`;
+  document.body.appendChild(holder.firstElementChild);
+}
+
+function _sgpRender() {
+  const body = document.getElementById('sgpBody');
+  if (!body) return;
+  const sub = document.getElementById('sgpSub');
+  if (sub) sub.textContent = `镜头 ${_sgpShotIdx + 1} · 勾选图片并调整顺序，应用后写入本镜参考图`;
+  const imgs = _sgpGlobalImages();
+  if (!imgs.length) {
+    body.innerHTML = `<div style="padding:26px 0;text-align:center;opacity:.65;">全局参考图暂无图片</div>`;
+    return;
+  }
+  const selPos = gi => _sgpSel.indexOf(gi);
+  const gridHtml = imgs.map(({ it, gi, tag }) => {
+    const pos = selPos(gi);
+    const nm = it.name || _shotBaseName(it.path);
+    const thumb = it.url ? `<img ${thumbAttrs(it.url, nm)} style="width:100%;height:74px;object-fit:cover;border-radius:8px;" />` : `<div class="swatch" style="height:74px;border-radius:8px;background:#0EA5E9;display:flex;align-items:center;justify-content:center;color:#fff;">图</div>`;
+    return `<div onclick="sgpToggle(${gi})" style="position:relative;cursor:pointer;border:1px solid ${pos >= 0 ? 'var(--blue, #2563EB)' : 'var(--line)'};border-radius:10px;padding:6px;background:var(--soft);${pos >= 0 ? 'box-shadow:0 0 0 1px var(--blue, #2563EB);' : ''}">
+      ${thumb}
+      <div style="display:flex;align-items:center;gap:5px;margin-top:5px;min-width:0;">
+        <span class="badge b-blue mono" data-i18n-skip>${tag}</span>
+        <span style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(nm)}</span>
+      </div>
+      ${pos >= 0 ? `<span class="badge b-green mono" style="position:absolute;top:4px;left:4px;" data-i18n-skip>${pos + 1}</span>` : ''}
+    </div>`;
+  }).join('');
+  const selHtml = _sgpSel.map((gi, k) => {
+    const it = (state.video.shotsRefs || [])[gi] || {};
+    const nm = it.name || _shotBaseName(it.path);
+    return `<span class="shot-ref-pill">
+      <span class="badge b-blue mono" data-i18n-skip>${k + 1}</span>
+      <span class="sr-nm" data-i18n-skip title="${esc(nm)}">${esc(nm)}</span>
+      <button type="button" class="btn btn-sm" ${k === 0 ? 'disabled' : ''} onclick="event.stopPropagation();sgpMove(${k},-1)" title="上移">↑</button>
+      <button type="button" class="btn btn-sm" ${k === _sgpSel.length - 1 ? 'disabled' : ''} onclick="event.stopPropagation();sgpMove(${k},1)" title="下移">↓</button>
+      <button type="button" class="shot-mini-clr" onclick="event.stopPropagation();sgpRemove(${k})" title="移除">×</button>
+    </span>`;
+  }).join('');
+  body.innerHTML = `
+    <div>
+      <div style="font-size:12.5px;font-weight:600;margin-bottom:7px;">全局参考图</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px;">${gridHtml}</div>
+    </div>
+    <div>
+      <div style="font-size:12.5px;font-weight:600;margin-bottom:7px;">已选顺序</div>
+      <div class="shot-ref-strip" id="sgpSelStrip">${selHtml || '<span style="opacity:.6;font-size:12px;">尚未勾选</span>'}</div>
+    </div>`;
+}
+
+export function openShotGlobalPicker(idx) {
+  _sgpShotIdx = idx;
+  _sgpSel.length = 0;
+  const sh = (state.video.shots || [])[idx];
+  (Array.isArray(sh?.ref) ? sh.ref : []).forEach(p => {
+    const gi = (state.video.shotsRefs || []).findIndex(x => x && x.path === p);
+    if (gi >= 0) _sgpSel.push(gi);
+  });
+  _sgpEnsureUI();
+  _sgpRender();
+  invokeAction('openModal', 'shotGlobalPickerModal');
+}
+
+export function sgpToggle(gi) {
+  const k = _sgpSel.indexOf(gi);
+  if (k >= 0) { _sgpSel.splice(k, 1); _sgpRender(); return; }
+  if (_sgpSel.length >= 9) return toast('单镜参考图最多支持 9 张');
+  _sgpSel.push(gi);
+  _sgpRender();
+}
+
+export function sgpMove(k, dir) {
+  const j = k + dir;
+  if (j < 0 || j >= _sgpSel.length) return;
+  [_sgpSel[k], _sgpSel[j]] = [_sgpSel[j], _sgpSel[k]];
+  _sgpRender();
+}
+
+export function sgpRemove(k) {
+  _sgpSel.splice(k, 1);
+  _sgpRender();
+}
+
+export function sgpApply() {
+  const sh = (state.video.shots || [])[_sgpShotIdx];
+  if (!sh) return;
+  const picks = _sgpSel.map(gi => (state.video.shotsRefs || [])[gi]).filter(Boolean);
+  sh.ref = picks.map(x => x.path);
+  sh.refMeta = picks.map(x => ({ path: x.path, url: x.url, name: x.name }));
+  invokeAction('closeModal', 'shotGlobalPickerModal');
+  renderShotCards();
+  invokeAction('refreshCompatibilitySelects');
+  invokeAction('schedulePreview');
+  toast('本镜参考图已更新');
+}
+
 registerActions({
   _shotBaseName,
   _parseShotRefmodItem,
@@ -392,4 +529,9 @@ registerActions({
   importShotsJsonDialog,
   triggerStoryboardDetectCuts,
   applyDetectedCutsFromVideo,
+  openShotGlobalPicker,
+  sgpToggle,
+  sgpMove,
+  sgpRemove,
+  sgpApply,
 });

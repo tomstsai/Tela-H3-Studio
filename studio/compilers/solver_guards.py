@@ -582,6 +582,7 @@ _GUARDED_CLI_FLAGS = {
     "--refiner-residency",
     "--metadata",
     "--spectral",
+    "--prefix-noise-aug",
     "--video-codec",
     "--video-preset",
     "--from",

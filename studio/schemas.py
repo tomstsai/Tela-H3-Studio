@@ -97,6 +97,7 @@ class CommonGenMixin(PostUpscalerMixin):
     refiner_residency: str = "auto"  # auto | host
     metadata_mode: str = "embed"  # embed | sidecar | none
     spectral: str = "off"  # off | on | speed | on:... | speed:...
+    prefix_noise_aug: float | None = None  # 前置参考噪声增强强度 0..0.5 (None/0 = 关闭; 图像参考专用, tela>=0.6.0)
     extra_args: str = ""
     expert_override: bool = False
 

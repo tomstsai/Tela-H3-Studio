@@ -1107,7 +1107,7 @@ export function fillSettingsModal() {
   const aboutVerEl = document.getElementById('aboutVerLine');
   if (aboutVerEl) {
     const stVer = store.appStatus?.version || '0.5.5';
-    const bestTela = store.appStatus?.update?.tela_compat?.best_version || store.updateInfo?.tela_compat?.best_version || '0.5.26';
+    const bestTela = store.appStatus?.update?.tela_compat?.best_version || store.updateInfo?.tela_compat?.best_version || '0.6.1';
     aboutVerEl.textContent = `Tela Studio v${stVer} · Best Engine: tela v${bestTela}`;
   }
   globalThis.syncOfficialAndIntegrityUi?.(store.appStatus);

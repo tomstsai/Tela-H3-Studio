@@ -645,7 +645,10 @@ class P06UpscaleArtifactsTests(unittest.TestCase):
             target.write_bytes(b"mp4")
             (out_dir / "upscales" / "up.mp4").write_bytes(b"mp4")
             resolved = mcp_server.resolve_opaque_media_id("upscale:nested/up.mp4", up_dir, out_dir)
-            self.assertEqual(resolved, target)
+            # Compare resolved forms: on Windows the tempdir may carry an 8.3
+            # short name (e.g. PHILIP~1) while resolve() returns the long name
+            # for the very same file (same pattern as the upscale-outputs test).
+            self.assertEqual(resolved, target.resolve())
             bridge = SimpleNamespace(
                 upload_dir=up_dir, output_dir=out_dir,
                 extract_last_frame=lambda kind, rel: {"ok": True, "url": "/outputs/uploads/x.png"},

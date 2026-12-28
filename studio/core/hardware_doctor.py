@@ -1126,6 +1126,7 @@ def _probe_tela_cli_capabilities() -> dict[str, bool]:
         "step_cache_liteca": False,
         "taomate_refvsr": False,
         "video_codec_nvenc": False,
+        "prefix_noise_aug": False,
     }
     tela_exe = app_attr("TELA_EXE", DEFAULT_CONTEXT.TELA_EXE)
     bin_dir = app_attr("BIN_DIR", DEFAULT_CONTEXT.BIN_DIR)
@@ -1213,6 +1214,7 @@ def _probe_tela_cli_capabilities() -> dict[str, bool]:
         "step_cache_liteca": "liteca" in help_txt,
         "taomate_refvsr": "taomate" in help_txt,
         "video_codec_nvenc": "--video-codec" in help_txt,
+        "prefix_noise_aug": "--prefix-noise-aug" in help_txt,
     }
     with caps_lock:
         caps_cache["sig"] = sig
@@ -1264,6 +1266,7 @@ def compute_tela_capabilities(ver: str, *, probe_cli: bool = False) -> dict[str,
         "serve_waitfree_preview": False,
         "serve_start_free": False,
         "serve_idle_unload": False,
+        "prefix_noise_aug": False,
     }
     # Semver >= 0.5.19 / >= 0.5.20 / >= 0.5.21 / >= 0.5.22 / >= 0.5.23 / >= 0.5.24 / >= 0.5.26 implies upstream release features (unless explicit binary probe says otherwise)
     ver_0519 = parsed is None or parsed >= (0, 5, 19) or ("dev" in (ver or "").lower() and parsed >= (0, 5, 18))
@@ -1273,6 +1276,7 @@ def compute_tela_capabilities(ver: str, *, probe_cli: bool = False) -> dict[str,
     ver_0523 = bool(ver_at_least(ver, (0, 5, 23)))
     ver_0524 = bool(ver_at_least(ver, (0, 5, 24)))
     ver_0526 = bool(ver_at_least(ver, (0, 5, 26)))
+    ver_060 = bool(ver_at_least(ver, (0, 6, 0)))
     return {
         "ref_cache": ver_at_least(ver, (0, 4, 9)),
         "attn_fp4": ver_at_least(ver, (0, 4, 11)),
@@ -1335,6 +1339,7 @@ def compute_tela_capabilities(ver: str, *, probe_cli: bool = False) -> dict[str,
         "serve_waitfree_preview": bool(ver_0526),
         "serve_start_free": bool(ver_0526),
         "serve_idle_unload": bool(ver_0526),
+        "prefix_noise_aug": bool(cli_caps.get("prefix_noise_aug") or ver_060),
         "recommended_version": rec_ver,
         "best_version": best_ver,
         "needs_upgrade": parsed is not None and parsed < rec,

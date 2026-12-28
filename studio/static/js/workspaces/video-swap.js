@@ -950,6 +950,7 @@ const _VS_CONFLICT_PATTERNS = [
   [['cfg'], ['pvCfg', 'pvWinMode']],
   [['teacache', 'liteca', 'step_cache'], ['pvStepCache']],
   [['spectral'], ['pvSpectral', 'psSpectral']],
+  [['prefix_noise_aug'], ['pvPrefixNoiseAug']],
   [['taomate_requires'], ['pvLatentUpscaler', 'psLatentUpscaler', 'bVidLatentUpscaler', 'bSwapLatentUpscaler']],
   [['taomate_adapter'], ['pvLora', 'psLora', 'pvLatentUpscaler', 'psLatentUpscaler']],
   [['window_dwd', 'dwd_ignores_prompt'], ['pvWinMode', 'pvDwd']],

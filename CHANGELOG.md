@@ -6,6 +6,21 @@ All notable changes to **Tela Studio** are documented in this file.
 
 ---
 
+## Unreleased
+
+### `tela v0.6.1` Engine Adaptation & Prefix Noise Augmentation
+- **`sfumato-ai/tela v0.6.1` Baseline**:
+  - Updated `BEST_TELA_VERSION` to `"0.6.1"`; the Studio compile surface is fully compatible with the 0.6.x dual CUDA builds (`cu134` recommended for CUDA 13 drivers), and all `>=` semver gates pass unchanged.
+- **Prefix Noise Augmentation (`--prefix-noise-aug`, tela ≥ 0.6.0)**:
+  - Added a Pro-rail control (runtime-injected; protected files untouched) that prepends noise to every image reference (0–0.5) to boost reference diversity; values clamp to the engine cap and empty/0 stays off.
+  - Soft-gated: on older engines the compiler warns and skips (`prefix_noise_aug_requires_060` / `prefix_noise_aug_clamped_060`) instead of blocking the run; the hardware doctor probes the flag and exposes a `prefix_noise_aug` capability that disables the control when unsupported.
+  - Flows through preflight payload, recipe save/restore, project save/load, and workspace parameter sync.
+
+### Storyboard: Pick Shot References from Global References
+- Added a **"+ From Global Refs"** button on every shot card's reference strip: pick already-uploaded global reference images (shown with their `<Picture N>` badges), reorder them up/down, and apply up to 9 as the shot's per-shot references in the chosen order, so `<Picture N>` tokens in the shot prompt line up with the mounted images. The disk-pick **"+ Shot Ref"** flow and existing ref chips keep working unchanged.
+
+---
+
 ## v0.5.9 (2026-12-24)
 
 ### Infinite Canvas Upgraded to `v1.0.12`

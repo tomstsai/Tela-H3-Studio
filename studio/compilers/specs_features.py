@@ -2768,6 +2768,55 @@ def _validate_and_resolve_spectral(
     return ["--spectral", eff_spectral], eff_spectral
 
 
+def _resolve_prefix_noise_aug(
+    raw: Any,
+    *,
+    tela_version: str = "",
+    tela_caps: dict[str, Any] | None = None,
+    conflicts: list[dict[str, Any]] | None = None,
+) -> list[str]:
+    """Compiles `--prefix-noise-aug <0..0.5>` (tela >= 0.6.0, image references only).
+
+    A single value applies to every image reference (global refs / per-shot refs / first & last
+    frames); `None` / empty / `0` disables it. Engines without the flag skip with a soft warning.
+    """
+    if raw is None or str(raw).strip() == "":
+        return []
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return []
+    if not (val > 0.0):
+        return []
+    capped = val > 0.5
+    if capped:
+        val = 0.5
+    compute_tela_capabilities = app_attr("compute_tela_capabilities", _default_compute_tela_capabilities)
+    base_caps = compute_tela_capabilities(tela_version, probe_cli=True)
+    caps = {**base_caps, **(tela_caps if isinstance(tela_caps, dict) else {})}
+    if not caps.get("prefix_noise_aug", False):
+        if conflicts is not None:
+            _add_conflict(
+                conflicts,
+                cid="prefix_noise_aug_requires_060",
+                layer="L0",
+                severity="warn",
+                hard=False,
+                message=f"前置参考噪声增强 (`--prefix-noise-aug`) 需 tela v0.6.0+（当前本机为 tela {tela_version or '未知'}），本次已自动跳过。",
+            )
+        return []
+    if capped and conflicts is not None:
+        _add_conflict(
+            conflicts,
+            cid="prefix_noise_aug_clamped_060",
+            layer="L3",
+            severity="warn",
+            hard=False,
+            message="前置参考噪声增强强度已自动收敛到 0.5（引擎上限）。",
+        )
+    return ["--prefix-noise-aug", f"{val:g}"]
+
+
 __all__ = [
     "GUIDE_MP_CARTOON",
     "WIN_FFMPEG_EMBED_SAFE_CHARS",
@@ -2801,6 +2850,7 @@ __all__ = [
     "_resolve_quant_text_encoder_cli",
     "_validate_and_format_ref_list",
     "_validate_and_resolve_spectral",
+    "_resolve_prefix_noise_aug",
     "resolve_auto_checkpoint_and_lora",
     "resolve_dwd_adapter",
     "resolve_preview_cli_value",

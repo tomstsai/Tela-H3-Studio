@@ -313,6 +313,9 @@ export function applyRecipe(id, opts = {}) {
   _pqSetVal('pvStepCache', p.step_cache || 'off');
   _pqSetVal('pvSpectral', p.spectral || 'off');
   state.video.spectral = p.spectral || 'off';
+  const pnaVal = (p.prefix_noise_aug != null && Number(p.prefix_noise_aug) > 0) ? String(Math.min(0.5, Number(p.prefix_noise_aug))) : '';
+  _pqSetVal('pvPrefixNoiseAug', pnaVal);
+  state.video.prefixNoiseAug = pnaVal;
   const wm = p.window_mode || 'auto';
   _pqSetVal('pvWinMode', wm);
   document.getElementById('pvWinManualRow').classList.toggle('hidden', wm !== 'manual');
@@ -384,6 +387,7 @@ export async function saveCurrentAsRecipe() {
     spark_min_rows: document.getElementById('pvMinRows').value ? Number(document.getElementById('pvMinRows').value) : null,
     step_cache: document.getElementById('pvStepCache').value,
     spectral: document.getElementById('pvSpectral')?.value || state.video.spectral || 'off',
+    prefix_noise_aug: numOr(document.getElementById('pvPrefixNoiseAug')?.value, 0) > 0 ? Math.min(0.5, numOr(document.getElementById('pvPrefixNoiseAug')?.value, 0)) : null,
     window_mode: document.getElementById('pvWinMode').value,
     guidance: document.getElementById('pvGuidance')?.value?.trim() || '',
     slg: document.getElementById('pvSlg')?.value?.trim() || '',
@@ -836,6 +840,7 @@ function _pqBuildVideoPayload(forSubmit = false) {
     spark_min_rows: carrySampling && document.getElementById('pvMinRows').value ? Number(document.getElementById('pvMinRows').value) : null,
     step_cache: carrySampling ? document.getElementById('pvStepCache').value : 'off',
     spectral: carrySampling ? (document.getElementById('pvSpectral')?.value || state.video.spectral || 'off') : 'off',
+    prefix_noise_aug: carrySampling ? (numOr(document.getElementById('pvPrefixNoiseAug')?.value, 0) > 0 ? Math.min(0.5, numOr(document.getElementById('pvPrefixNoiseAug')?.value, 0)) : null) : null,
     window_mode: isPro ? document.getElementById('pvWinMode').value : (dwdVal ? 'off' : 'auto'),
     window_frames: isPro ? Math.round(numOr(document.getElementById('pvWinF').value, 141)) : 141,
     window_overlap: isPro ? Math.round(numOr(document.getElementById('pvWinO').value, 39)) : 39,
@@ -1148,8 +1153,10 @@ export async function applyFixPatch(patch) {
     [
       ['sampler', 'pvSampler'], ['steps', 'pvSteps'], ['knots', 'pvKnots'],
       ['shift', 'pvShift'], ['step_cache', 'pvStepCache'], ['spectral', 'pvSpectral'], ['spark_mode', 'pvSpark'],
+      ['prefix_noise_aug', 'pvPrefixNoiseAug'],
     ].forEach(([k, id]) => { if (patch[k] != null) { _pqSetVal(id, patch[k]); state.video.proCustomized = true; } });
     if (patch.spectral != null) state.video.spectral = String(patch.spectral);
+    if (patch.prefix_noise_aug != null) state.video.prefixNoiseAug = String(patch.prefix_noise_aug);
     if (patch.cfg != null) {
       _pqSetVal('pvCfg', patch.cfg);
       document.getElementById('pvNegWrap').classList.toggle('hidden', Number(patch.cfg) <= 1);

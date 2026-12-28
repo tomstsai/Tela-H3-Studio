@@ -74,6 +74,7 @@ from studio.compilers.specs_features import (
     _resolve_effective_video_vae_decode_cli,
     _resolve_guide_mp,
     _resolve_nested_catalog_vae,
+    _resolve_prefix_noise_aug,
     _validate_and_format_ref_list,
     _validate_and_resolve_spectral,
     resolve_auto_checkpoint_and_lora,
@@ -2258,6 +2259,12 @@ def compile_video_plan(
         has_pins_or_kf=False,
     )
     cmd += spectral_flags_vid
+    cmd += app_attr("_resolve_prefix_noise_aug", _resolve_prefix_noise_aug)(
+        getattr(req, "prefix_noise_aug", None),
+        tela_version=tela_ver,
+        tela_caps=tela_caps_vid,
+        conflicts=conflicts,
+    )
     vc_flags_vid = app_attr("_build_video_codec_flags", _build_video_codec_flags)(cfg, tela_caps_vid)
     cmd += vc_flags_vid
     cmd += extra_tokens

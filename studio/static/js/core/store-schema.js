@@ -117,7 +117,7 @@ export const state = {
     shots: [{ prompt: '', seconds: 5, chain: true }, { prompt: '', seconds: 5, chain: true }],
     prompt: '', aspect: '16:9', mp: '0.98', customW: 1280, customH: 736, seconds: 5, durCustomMode: false,
     audioMode: 'generate', lora: 'auto', loraStr: 1.0, extraLoras: [],
-    sparkReblockReuse: 'on', spectral: 'off',
+    sparkReblockReuse: 'on', spectral: 'off', prefixNoiseAug: '',
     dualPass: { enabled: false, splitStep: 0, sampler: 'euler', sparkMode: 'off', lora: 'none', loraStrength: 1.0, extraLoras: [] },
     upscaleMode: 'off',
     upscaler: 'off', upscalerScale: 2, upscalerQuant: 'int8',
@@ -736,7 +736,7 @@ export function captureWorkspacePrefs() {
       'pvCkpt', 'pvDitQuant', 'pvAttnQuant', 'pvTextEnc', 'pvLoraMode', 'pvLora2', 'pvLora2Str',
       'pvVaeEnc', 'pvVaeDec', 'pvCudaGraph', 'pvRefVlmDrop', 'pvRefCache', 'pvCrf', 'pvPixFmt',
       'pvSampler', 'pvSteps', 'pvCfg', 'pvShift', 'pvKnots', 'pvScheduler', 'pvSpark',
-      'pvTau', 'pvWarm', 'pvMinRows', 'pvStepCache', 'pvSpectral', 'pvLuSteps', 'pvWinMode', 'pvWinF', 'pvWinO', 'pvWinBlend', 'pvDwd',
+      'pvTau', 'pvWarm', 'pvMinRows', 'pvStepCache', 'pvSpectral', 'pvPrefixNoiseAug', 'pvLuSteps', 'pvWinMode', 'pvWinF', 'pvWinO', 'pvWinBlend', 'pvDwd',
       'pvGuidance', 'pvSlg', 'pvRefinerRes', 'pvMetaMode',
       'psCkpt', 'psDitQuant', 'psAttnQuant', 'psTextEnc', 'psRefTokens', 'psRefCache', 'psVaeDec',
       'psLoraMode', 'psLora2', 'psLora2Str', 'psSampler', 'psSteps', 'psCfg', 'psShift', 'psKnots',
@@ -899,11 +899,12 @@ export function resetWorkspacePrefs() {
   state.video.extendNoAudio = false;
   state.video.extendSoft = false;
   state.video.spectral = 'off';
+  state.video.prefixNoiseAug = '';
   state.swap.spectral = 'off';
   state.video.latentUpscalerSteps = 0;
   state.swap.latentUpscalerSteps = 0;
   _applyCtrlVals({
-    pvGuidance: '', pvSlg: '', pvRefinerRes: 'auto', pvMetaMode: 'embed', pvSpectral: 'off', pvLuSteps: '0',
+    pvGuidance: '', pvSlg: '', pvRefinerRes: 'auto', pvMetaMode: 'embed', pvSpectral: 'off', pvPrefixNoiseAug: '', pvLuSteps: '0',
     psGuidance: '', psSlg: '', psRefinerRes: 'auto', psMetaMode: 'embed', psSpectral: 'off', psLuSteps: '0',
     piGuidance: '', piSlg: '', piRefinerRes: 'auto', piMetaMode: 'embed',
   });
