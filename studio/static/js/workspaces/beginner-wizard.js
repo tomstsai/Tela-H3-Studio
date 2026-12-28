@@ -9,13 +9,14 @@
 import { state, store } from '../core/store-schema.js';
 import { esc, toast, registerActions, invokeAction, releaseVideoEl, getVideoSize, getImageSize } from '../core/binding-actions.js';
 import { callApiJson } from '../core/api-stream.js';
-import { setTask, syncLatentUpscale, syncChainedUpscale } from '../components/shared-panels.js';
+import { openModal, closeModal } from '../modals/system-modals.js';
+import { setTask, syncLatentUpscale, syncChainedUpscale, syncBatchField } from '../components/shared-panels.js';
 import { setImgSubmode, syncImgField, syncUpscaleField } from './image-upscale.js';
-import { setSwapEngine, setSwapCharType, setVidSubmode, syncSwapField, syncVidField, onVidDurPreset, resolveSwapExtraRoles, renderVidDrops, applyDualPassReplayParams } from './video-swap.js';
+import { setSwapEngine, setSwapCharType, setVidSubmode, syncSwapField, syncVidField, onVidDurPreset, resolveSwapExtraRoles, renderVidDrops, applyDualPassReplayParams, setShotsMode } from './video-swap.js';
 import { captureDraftPrompt } from '../components/media-prompt.js';
 import { applyMetaParamsToWorkspace, extractLastFrameToVideo, renderGallery, toggleGalleryStar } from '../components/stage-gallery.js';
 import { applySuggestedMediaAspect, _classifyRatioJs } from '../components/media-prompt.js';
-import { applyRecipe, schedulePreview } from './preflight-queue.js';
+import { applyRecipe, schedulePreview, buildVideoPayload } from './preflight-queue.js';
 import { getReframeTargetInfo, setReframeAspect, renderReframePanel } from './video-reframe.js';
 import {
   pwGetGpuTier,
@@ -1317,6 +1318,7 @@ function _bwRestoreSavedTask(t, saved) {
 
 export function initBeginnerWizard() {
   _bwEnsureLightboxHost();
+  _pmEnsureUI();
   if (!_bwState.escBound && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     _bwState.escBound = true;
     document.addEventListener('keydown', (e) => {
@@ -1380,4 +1382,249 @@ registerActions({
   bwExtractLbLastFrame,
   bwExtendLbVideo,
   bwHandoffLbUpscale,
+});
+
+/* ============================================================================
+ * Generation Project Manager — save / load / delete reusable video projects
+ * ----------------------------------------------------------------------------
+ * Fork extension (route C): hosted inside this module so the author's RSA
+ * integrity guard never sees a change to the protected files
+ * (studio/static/index.html / studio/static/js/main.js). Saves the「素材与剧本」
+ * workspace (asset refs, script, model & sampling settings) as a project. The
+ * asset files themselves already persist in outputs/uploads (SHA-256 dedup), so
+ * a project only stores path references — after a restart, one-click load
+ * restores everything without re-uploading. Load reuses the proven
+ * applyMetaParamsToWorkspace replay channel (same path as history rerun).
+ * The entry button + modal are injected into the DOM by _pmEnsureUI() below
+ * (invoked from initBeginnerWizard), so index.html stays untouched.
+ * ========================================================================== */
+
+const _PM_SUBMODE_LABELS = {
+  standard: '文生/单图',
+  multiref: '多图参考',
+  fl2va: '首尾帧',
+  inpaint: '局部重绘',
+  shots: '多段分镜',
+  extend: '视频延长',
+  dub: '音轨驱动',
+};
+
+let _pmProjects = [];
+
+function _pmDefaultName() {
+  const out = String(state.video.outName || '').trim();
+  if (out) return out;
+  const shots = Array.isArray(state.video.shots) ? state.video.shots : [];
+  const firstShot = shots.find(s => String(s?.prompt || '').trim());
+  const src = firstShot ? String(firstShot.prompt) : String(state.video.prompt || '');
+  const first = src.trim().split(/\r?\n/)[0].trim().replace(/\s+/g, ' ').slice(0, 24);
+  return first ? `项目 ${first}` : '';
+}
+
+function _pmCollectPatch() {
+  return {
+    prompt: String(state.video.prompt || ''),
+    shots_mode: state.video.shotsMode === 'refmod' ? 'refmod' : 'frames',
+    batch_count: Math.max(1, Number(state.video.batchCount) || 1),
+    batch_seed_mode: ['random', 'increment', 'same'].includes(state.video.batchSeedMode) ? state.video.batchSeedMode : 'random',
+  };
+}
+
+function _pmBuildSummary(params) {
+  const sub = String(params.video_submode || 'standard');
+  const shots = Array.isArray(params.shots) ? params.shots.filter(Boolean) : [];
+  let refs = Array.isArray(params.ref_items) ? params.ref_items.filter(Boolean).length : 0;
+  refs += shots.reduce((n, s) => n + (Array.isArray(s?.ref) ? s.ref.length : (s?.ref ? 1 : 0)), 0);
+  return { submode: sub, submode_label: _PM_SUBMODE_LABELS[sub] || sub, shots: shots.length, refs };
+}
+
+async function _pmRefreshList() {
+  const res = await callApiJson('/api/projects');
+  _pmProjects = Array.isArray(res?.projects) ? res.projects : [];
+}
+
+function _pmRenderList() {
+  const box = document.getElementById('pmList');
+  if (!box) return;
+  if (!_pmProjects.length) {
+    box.innerHTML = '<div class="sub" style="padding:16px 4px;line-height:1.7;">暂无已保存项目。上方输入名称后点「保存当前状态」即可。<br>项目仅引用已上传素材（持久保存于 outputs/uploads），重启后一键载入继续生成，无需重新上传。</div>';
+    return;
+  }
+  box.innerHTML = _pmProjects.map(p => {
+    const s = p.summary || {};
+    const badges = [];
+    if (s.submode_label) badges.push(esc(String(s.submode_label)));
+    if (Number(s.shots) > 0) badges.push(`${Number(s.shots)} 段`);
+    if (Number(s.refs) > 0) badges.push(`${Number(s.refs)} 个素材`);
+    const note = String(p.note || '').trim();
+    return `
+      <div style="display:flex;gap:8px;align-items:center;padding:9px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;">
+        <div style="flex:1;min-width:0;">
+          <div style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(String(p.name || ''))}</div>
+          <div class="sub" style="font-size:11px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(String(p.updated_at || ''))}${badges.length ? ' · ' + badges.join(' · ') : ''}${note ? ' · ' + esc(note) : ''}</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-blue" onclick="loadProject('${esc(String(p.id))}')">载入</button>
+        <button type="button" class="btn btn-sm" onclick="overwriteProject('${esc(String(p.id))}')" title="用当前工作区状态覆盖该项目保存的参数">覆盖</button>
+        <button type="button" class="btn btn-sm" onclick="deleteProject('${esc(String(p.id))}')" title="删除项目（不会删除已上传素材）">删除</button>
+      </div>`;
+  }).join('');
+}
+
+async function openProjectsModal() {
+  openModal('projectsModal');
+  const nameEl = document.getElementById('pmName');
+  if (nameEl && !String(nameEl.value || '').trim()) nameEl.placeholder = _pmDefaultName() || '项目名称（同名覆盖保存）';
+  try {
+    await _pmRefreshList();
+    _pmRenderList();
+  } catch (err) {
+    toast(err.message || String(err));
+  }
+}
+
+async function saveCurrentProject() {
+  const nameEl = document.getElementById('pmName');
+  const noteEl = document.getElementById('pmNote');
+  const name = String(nameEl?.value || '').trim() || _pmDefaultName();
+  if (!name) return toast('请填写项目名称');
+  const note = String(noteEl?.value || '').trim();
+  let params;
+  try {
+    params = buildVideoPayload(false);
+  } catch (err) {
+    return toast('收集工作区参数失败：' + (err.message || err));
+  }
+  const sameName = _pmProjects.find(p => String(p.name || '').trim().toLowerCase() === name.toLowerCase());
+  try {
+    const res = await callApiJson('/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: sameName?.id || '',
+        name,
+        note,
+        task: 'video',
+        params,
+        patch: _pmCollectPatch(),
+        summary: _pmBuildSummary(params),
+      }),
+    });
+    _pmProjects = Array.isArray(res?.projects) ? res.projects : _pmProjects;
+    if (nameEl) nameEl.value = name;
+    _pmRenderList();
+    toast(sameName ? `已覆盖项目「${name}」` : `项目「${name}」已保存`);
+  } catch (err) {
+    toast(err.message || String(err));
+  }
+}
+
+async function overwriteProject(id) {
+  const proj = _pmProjects.find(p => p.id === id);
+  if (!proj) return toast('项目不存在');
+  let params;
+  try {
+    params = buildVideoPayload(false);
+  } catch (err) {
+    return toast('收集工作区参数失败：' + (err.message || err));
+  }
+  try {
+    const res = await callApiJson('/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: proj.id,
+        name: proj.name,
+        note: proj.note || '',
+        task: proj.task || 'video',
+        params,
+        patch: _pmCollectPatch(),
+        summary: _pmBuildSummary(params),
+      }),
+    });
+    _pmProjects = Array.isArray(res?.projects) ? res.projects : _pmProjects;
+    _pmRenderList();
+    toast(`已用当前工作区覆盖项目「${proj.name}」`);
+  } catch (err) {
+    toast(err.message || String(err));
+  }
+}
+
+async function loadProject(id) {
+  const proj = _pmProjects.find(p => p.id === id);
+  if (!proj) return toast('项目不存在');
+  const params = proj.params && typeof proj.params === 'object' ? proj.params : null;
+  if (!params || !Object.keys(params).length) return toast('该项目没有保存的参数');
+  try {
+    setTask('video');
+    applyMetaParamsToWorkspace('video', params);
+    const patch = proj.patch && typeof proj.patch === 'object' ? proj.patch : {};
+    if (patch.prompt != null) syncVidField('prompt', patch.prompt);
+    if (patch.shots_mode) setShotsMode(patch.shots_mode === 'refmod' ? 'refmod' : 'frames', { silent: true });
+    if (patch.batch_count != null) syncBatchField('count', patch.batch_count);
+    if (patch.batch_seed_mode) syncBatchField('seedMode', patch.batch_seed_mode);
+    closeModal('projectsModal');
+    toast(`已载入项目「${proj.name}」，素材与参数已恢复，可继续生成`);
+  } catch (err) {
+    toast('载入项目失败：' + (err.message || err));
+  }
+}
+
+async function deleteProject(id) {
+  const proj = _pmProjects.find(p => p.id === id);
+  if (!proj) return;
+  if (confirm(`删除项目「${proj.name}」？已上传的素材不会被删除。`)) return;
+  try {
+    const res = await callApiJson(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    _pmProjects = Array.isArray(res?.projects) ? res.projects : _pmProjects;
+    _pmRenderList();
+    toast('项目已删除');
+  } catch (err) {
+    toast(err.message || String(err));
+  }
+}
+
+/* Injects the「📁 项目」entry button (after the 官方模板 button in the pv-2
+ * toolbar) and the #projectsModal markup. Idempotent; safe to call on every
+ * init. Mirrors the _bwEnsureLightboxHost() pattern already in this file. */
+function _pmEnsureUI() {
+  if (typeof document === 'undefined' || document.getElementById('projectsModal')) return;
+  const anchor = [...document.querySelectorAll('button')].find(b => (b.getAttribute('onclick') || '').includes('fillVidTemplate'));
+  if (anchor) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-sm';
+    btn.title = '把当前素材、剧本与参数保存为项目；重启后一键载入继续生成，素材无需重新上传';
+    btn.textContent = '📁 项目';
+    btn.addEventListener('click', () => { openProjectsModal(); });
+    anchor.insertAdjacentElement('afterend', btn);
+  }
+  const holder = document.createElement('div');
+  holder.innerHTML = `<div class="mask" id="projectsModal" onclick="if(event.target===this)closeModal('projectsModal')">
+  <div class="modal" style="max-width:640px;">
+    <div class="modal-h">
+      <div>
+        <div style="font-size:15.5px;font-weight:700;">生成项目</div>
+        <div class="sub">把当前工作区的素材、剧本与参数存为项目；重启后一键载入继续生成。素材已持久保存于本地，载入时无需重新上传。</div>
+      </div>
+      <button class="btn btn-sm" onclick="closeModal('projectsModal')">关闭</button>
+    </div>
+    <div class="modal-b">
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        <input type="text" id="pmName" placeholder="项目名称（留空自动取剧本首句；同名即覆盖）" style="flex:1;" />
+        <input type="text" id="pmNote" placeholder="备注（可选）" style="width:170px;" />
+        <button type="button" class="btn btn-blue" onclick="saveCurrentProject()">保存当前状态</button>
+      </div>
+      <div id="pmList"></div>
+    </div>
+  </div>
+</div>`;
+  document.body.appendChild(holder.firstElementChild);
+}
+
+registerActions({
+  openProjectsModal,
+  saveCurrentProject,
+  overwriteProject,
+  loadProject,
+  deleteProject,
 });

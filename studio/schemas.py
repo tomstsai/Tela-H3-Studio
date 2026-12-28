@@ -359,6 +359,16 @@ class PromptItemReq(MigratedModel):
     title: str = ""
 
 
+class ProjectSaveReq(MigratedModel):
+    id: str = ""
+    name: str = ""
+    note: str = ""
+    task: str = "video"
+    params: dict[str, Any] = Field(default_factory=dict)
+    patch: dict[str, Any] = Field(default_factory=dict)
+    summary: dict[str, Any] = Field(default_factory=dict)
+
+
 class ImageGenReq(CommonGenMixin, PromptInpaintMixin):
     image_submode: str = "standard"  # standard | inpaint
     lora: str = "none"

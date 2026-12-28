@@ -5,12 +5,11 @@
  * ========================================================================== */
 
 import { state, store, VIDEO_SIZES, IMAGE_SIZES, PIKA_6STEP_KNOTS } from '../core/store-schema.js';
-import { esc, numOr, toast, registerActions, invokeAction, syncLayoutStickyOffsets } from '../core/binding-actions.js';
+import { esc, numOr, toast, registerActions, invokeAction, syncLayoutStickyOffsets, modelPhysicalPath } from '../core/binding-actions.js';
 import { callApiJson } from '../core/api-stream.js';
 import { openModelsHighlight } from '../modals/system-modals.js';
 import { renderRecipePills } from './preflight-queue.js';
 import { REFRAME_SCENE_CARDS, checkReframeMissing, collectReframeRequiredModels } from './video-reframe.js';
-import { modelPhysicalPath } from '../components/shared-panels.js';
 
 const _PW_DEFAULT_RECIPE_KEY = 'tela.ui.default_workshop_recipe';
 const _PW_CZX15_KNOTS = '1,0.99,0.975,0.95,0.915,0.87,0.81,0.735,0.645,0.545,0.435,0.325,0.22,0.13,0.055,0';

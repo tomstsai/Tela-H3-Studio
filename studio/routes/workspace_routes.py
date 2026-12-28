@@ -27,9 +27,11 @@ from studio.core.config_store import (
     delete_session_prompt,
     list_prompts_payload,
     load_config,
+    load_projects,
     load_saved_prompts,
     load_user_recipes,
     record_session_prompt,
+    save_projects,
     save_saved_prompts,
     save_user_recipes,
 )
@@ -42,6 +44,7 @@ from studio.schemas import (
     DetectCutsReq,
     GalleryStarReq,
     PreviewCmdReq,
+    ProjectSaveReq,
     PromptItemReq,
     RevealFileReq,
     SaveAsMediaReq,
@@ -315,6 +318,47 @@ def api_delete_recipe(recipe_id: str) -> dict[str, Any]:
     new_list = [r for r in user_list if r.get("id") != recipe_id]
     save_user_recipes(new_list)
     return {"ok": True, "recipes": BUILTIN_RECIPES + new_list}
+
+
+@router.get("/api/projects")
+def api_list_projects() -> dict[str, Any]:
+    return {"projects": load_projects()}
+
+
+@router.post("/api/projects")
+def api_save_project(req: ProjectSaveReq) -> dict[str, Any]:
+    name = (req.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="请填写项目名称")
+    task = (req.task or "video").strip().lower()
+    if task not in ("video", "image", "swap", "upscale"):
+        task = "video"
+    projects = load_projects()
+    pid = (req.id or "").strip() or f"prj_{int(time.time() * 1000)}_{uuid.uuid4().hex[:4]}"
+    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    existing = next((p for p in projects if p.get("id") == pid), None)
+    entry = {
+        "id": pid,
+        "name": name[:64],
+        "note": (req.note or "").strip()[:200],
+        "task": task,
+        "params": req.params if isinstance(req.params, dict) else {},
+        "patch": req.patch if isinstance(req.patch, dict) else {},
+        "summary": req.summary if isinstance(req.summary, dict) else {},
+        "created_at": (existing or {}).get("created_at") or now_str,
+        "updated_at": now_str,
+    }
+    projects = [p for p in projects if p.get("id") != pid]
+    projects.insert(0, entry)
+    save_projects(projects)
+    return {"ok": True, "project": entry, "projects": projects}
+
+
+@router.delete("/api/projects/{project_id}")
+def api_delete_project(project_id: str) -> dict[str, Any]:
+    projects = [p for p in load_projects() if p.get("id") != project_id]
+    save_projects(projects)
+    return {"ok": True, "projects": projects}
 
 
 @router.post("/api/recipes/parse-comfy")

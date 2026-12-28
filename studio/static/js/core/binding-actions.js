@@ -20,6 +20,22 @@ export function numOr(raw, fallback) {
   return Number.isNaN(n) ? fallback : n;
 }
 
+// Shared display helper: real on-disk path (with category prefix / subfolder) for model dropdowns.
+export function modelPhysicalPath(rec, cat) {
+  const fn = String(rec?.filename || '').replace(/\\/g, '/');
+  if (!fn) return '';
+  const catLow = String(cat || '').toLowerCase();
+  const ap = String(rec?.abs_path || '').replace(/\\/g, '/');
+  if (catLow && ap) {
+    const idx = ap.toLowerCase().lastIndexOf('/' + catLow + '/');
+    if (idx >= 0) return ap.slice(idx + 1);
+    if (/^(clip|unet|checkpoints|diffusion_models)\//i.test(fn)) return fn;
+  }
+  const low = fn.toLowerCase();
+  if (!catLow || low === catLow || low.startsWith(catLow + '/')) return fn;
+  return `${catLow}/${fn}`;
+}
+
 export function toast(m) {
   const el = document.getElementById('toast');
   if (!el) return;

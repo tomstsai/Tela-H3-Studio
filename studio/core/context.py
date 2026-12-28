@@ -246,6 +246,7 @@ class StudioContext:
     CONFIG_FILE: Path
     RECIPES_FILE: Path
     PROMPTS_FILE: Path
+    PROJECTS_FILE: Path
     TASK_HISTORY_FILE: Path
     DEBUG_LOG_FILE: Path
 
@@ -265,6 +266,7 @@ class StudioContext:
             CONFIG_FILE=r_dir / "studio_config.json",
             RECIPES_FILE=r_dir / "studio_recipes.json",
             PROMPTS_FILE=r_dir / "studio_prompts.json",
+            PROJECTS_FILE=r_dir / "studio_projects.json",
             TASK_HISTORY_FILE=r_dir / "studio_task_history.json",
             DEBUG_LOG_FILE=out_dir / "latest_debug.log",
         )
@@ -321,6 +323,7 @@ UPLOAD_DIR = DEFAULT_CONTEXT.UPLOAD_DIR
 CONFIG_FILE = DEFAULT_CONTEXT.CONFIG_FILE
 RECIPES_FILE = DEFAULT_CONTEXT.RECIPES_FILE
 PROMPTS_FILE = DEFAULT_CONTEXT.PROMPTS_FILE
+PROJECTS_FILE = DEFAULT_CONTEXT.PROJECTS_FILE
 TASK_HISTORY_FILE = DEFAULT_CONTEXT.TASK_HISTORY_FILE
 DEBUG_LOG_FILE = DEFAULT_CONTEXT.DEBUG_LOG_FILE
 ensure_tela_library_path(
@@ -351,6 +354,7 @@ __all__ = [
     "HUD_UP_RE",
     "OUTPUT_DIR",
     "PROMPTS_FILE",
+    "PROJECTS_FILE",
     "RECIPES_FILE",
     "RECOMMENDED_TELA_VERSION",
     "ROOT_DIR",

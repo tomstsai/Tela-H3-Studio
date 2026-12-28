@@ -17,6 +17,7 @@ import {
   getActiveCanvasSize,
   syncLayoutStickyOffsets,
   releaseVideosIn,
+  modelPhysicalPath,
 } from '../core/binding-actions.js';
 import { callApiJson } from '../core/api-stream.js';
 import { openModal } from '../modals/system-modals.js';
@@ -483,21 +484,6 @@ export function inferVideoTargetRoleJs() {
   if (sub === 'dub') return 'any';
   const hasStdRef = !!(state.video.singlePath || state.video.refmods.length);
   return (sub === 'fl2va' || !hasStdRef) ? 'fl2va' : 'ref2va';
-}
-
-export function modelPhysicalPath(rec, cat) {
-  const fn = String(rec?.filename || '').replace(/\\/g, '/');
-  if (!fn) return '';
-  const catLow = String(cat || '').toLowerCase();
-  const ap = String(rec?.abs_path || '').replace(/\\/g, '/');
-  if (catLow && ap) {
-    const idx = ap.toLowerCase().lastIndexOf('/' + catLow + '/');
-    if (idx >= 0) return ap.slice(idx + 1);
-    if (/^(clip|unet|checkpoints|diffusion_models)\//i.test(fn)) return fn;
-  }
-  const low = fn.toLowerCase();
-  if (!catLow || low === catLow || low.startsWith(catLow + '/')) return fn;
-  return `${catLow}/${fn}`;
 }
 
 export function buildGroupedLoraHtml(loras, wantRole, allowAuto, isNativeImage = false) {

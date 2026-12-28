@@ -761,6 +761,29 @@ def save_saved_prompts(items: list[dict[str, Any]]) -> None:
     app_attr("_atomic_write_json", _atomic_write_json)(prompts_file, items[:max_saved])
 
 
+_MAX_PROJECTS = 200
+
+
+def load_projects() -> list[dict[str, Any]]:
+    projects_file = app_attr("PROJECTS_FILE", DEFAULT_CONTEXT.PROJECTS_FILE)
+    read_text_fn = app_attr("_read_text_utf8_or_gbk", _read_text_utf8_or_gbk)
+    if not projects_file.is_file():
+        return []
+    try:
+        data = json.loads(read_text_fn(projects_file))
+        if isinstance(data, list):
+            return [p for p in data if isinstance(p, dict) and p.get("id") and p.get("name")]
+    except Exception:
+        pass
+    return []
+
+
+def save_projects(items: list[dict[str, Any]]) -> None:
+    projects_file = app_attr("PROJECTS_FILE", DEFAULT_CONTEXT.PROJECTS_FILE)
+    max_projects = app_attr("_MAX_PROJECTS", _MAX_PROJECTS)
+    app_attr("_atomic_write_json", _atomic_write_json)(projects_file, items[:max_projects])
+
+
 def record_session_prompt(kind: str, text: str) -> dict[str, Any] | None:
     k = (kind or "").strip().lower()
     cleaned = (text or "").strip()
