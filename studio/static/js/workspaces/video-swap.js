@@ -533,7 +533,7 @@ export function setVidSubmode(sub) {
   _vsToggleIds(['bVidPromptCard', 'pVidPromptWrap'], sub === 'shots');
   invokeAction('renderReframePanel');
   updateVidRefmodVisibility();
-  if (sub === 'shots') setShotsMode(state.video.shotsMode || 'frames', { silent: true });
+  if (sub === 'shots') { setShotsMode(state.video.shotsMode || 'frames', { silent: true }); renderShotsGlobalRefs(); }
   if (!expertOverride) {
     const wantRefCkpt = sub === 'inpaint' || (sub === 'shots' && state.video.shotsMode === 'refmod');
     const wantFlCkpt = sub === 'fl2va' || (sub === 'shots' && state.video.shotsMode !== 'refmod');
