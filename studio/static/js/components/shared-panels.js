@@ -485,6 +485,21 @@ export function inferVideoTargetRoleJs() {
   return (sub === 'fl2va' || !hasStdRef) ? 'fl2va' : 'ref2va';
 }
 
+export function modelPhysicalPath(rec, cat) {
+  const fn = String(rec?.filename || '').replace(/\\/g, '/');
+  if (!fn) return '';
+  const catLow = String(cat || '').toLowerCase();
+  const ap = String(rec?.abs_path || '').replace(/\\/g, '/');
+  if (catLow && ap) {
+    const idx = ap.toLowerCase().lastIndexOf('/' + catLow + '/');
+    if (idx >= 0) return ap.slice(idx + 1);
+    if (/^(clip|unet|checkpoints|diffusion_models)\//i.test(fn)) return fn;
+  }
+  const low = fn.toLowerCase();
+  if (!catLow || low === catLow || low.startsWith(catLow + '/')) return fn;
+  return `${catLow}/${fn}`;
+}
+
 export function buildGroupedLoraHtml(loras, wantRole, allowAuto, isNativeImage = false) {
   const clean = (loras || []).filter(l => l.role !== 'codecopsd' && l.role !== 'dwd_adapter' && !String(l.filename || '').toLowerCase().includes('codecopsd') && !String(l.filename || '').toLowerCase().includes('dwd'));
   let html = (allowAuto ? `<option value="auto">自动匹配推荐 LoRA</option>` : '') +
@@ -503,13 +518,13 @@ export function buildGroupedLoraHtml(loras, wantRole, allowAuto, isNativeImage =
   }
   if (good.length) {
     html += `<optgroup label="✓ 匹配当前底座">` +
-      good.map(l => `<option value="${esc(l.filename)}" data-i18n-skip>${esc(l.filename)} (${l.size_gb}G)</option>`).join('') +
+      good.map(l => `<option value="${esc(l.filename)}" data-i18n-skip>${esc(modelPhysicalPath(l, 'loras'))} (${l.size_gb}G)</option>`).join('') +
       `</optgroup>`;
   }
   if (bad.length) {
     const grpLbl = isNativeImage ? '⚠ 视频加速 LoRA（原生生图不适用）' : `⚠ 跨线 LoRA（非 ${String(wantRole).toUpperCase()}）`;
     html += `<optgroup label="${esc(grpLbl)}">` +
-      bad.map(l => `<option value="${esc(l.filename)}"${expertOverride ? '' : ' disabled'} data-i18n-skip>${esc(l.filename)} (${l.size_gb}G)</option>`).join('') +
+      bad.map(l => `<option value="${esc(l.filename)}"${expertOverride ? '' : ' disabled'} data-i18n-skip>${esc(modelPhysicalPath(l, 'loras'))} (${l.size_gb}G)</option>`).join('') +
       `</optgroup>`;
   }
   return html;
@@ -538,7 +553,7 @@ export function populateModelSelectors() {
 
   const optDit = (list, autoLabel) =>
     `<option value="auto">${esc(autoLabel)}</option>` +
-    list.map(d => `<option value="${esc(d.filename)}" data-i18n-skip>${esc(d.filename)} (${d.precision.toUpperCase()} · ${d.size_gb}G)</option>`).join('');
+    list.map(d => `<option value="${esc(d.filename)}" data-i18n-skip>${esc(modelPhysicalPath(d, d.folder || 'diffusion_models'))} (${d.precision.toUpperCase()} · ${d.size_gb}G)</option>`).join('');
 
   // L1 hard rule: Video & Image exclude Viggle Remake checkpoints; Video & Swap exclude image-only checkpoints
   _spFillKeep('pvCkpt', optDit(videoDits, '自动选择最佳视频底座'), 'auto');
@@ -546,20 +561,20 @@ export function populateModelSelectors() {
   _spFillKeep('piCkpt', optDit(imgDits, '自动（默认优先 H3-Image，未装时自动降级视频底座）'), 'auto');
 
   const teHtml = `<option value="">默认 Qwen3-VL 32B INT8</option>` +
-    tes.map(t => `<option value="${esc(t.filename)}">${esc(t.label)} (${t.size_gb}G)</option>`).join('');
+    tes.map(t => `<option value="${esc(t.filename)}">${esc(t.label)} (${esc(modelPhysicalPath(t, 'text_encoders'))} · ${t.size_gb}G)</option>`).join('');
   ['pvTextEnc', 'psTextEnc', 'piTextEnc'].forEach(id => _spFillKeep(id, teHtml, ''));
 
   const vaeHtml = `<option value="auto">自动（优先 Ostris 2D 去网格）</option>` +
-    vaes.map(v => `<option value="${esc(v.filename)}">${esc(v.label)}</option>`).join('') +
+    vaes.map(v => `<option value="${esc(v.filename)}">${esc(v.label)} (${esc(modelPhysicalPath(v, 'vae'))})</option>`).join('') +
     `<option value="off">关闭（回退 3D Video VAE）</option>`;
   _spFillKeep('piImgVae', vaeHtml, 'auto');
 
   const dwdHtml = `<option value="">不使用 DWD</option>` +
-    dwds.map(d => `<option value="${esc(d.filename)}" data-i18n-skip>${esc(d.filename)}</option>`).join('');
+    dwds.map(d => `<option value="${esc(d.filename)}" data-i18n-skip>${esc(modelPhysicalPath(d, 'loras'))}</option>`).join('');
   _spFillKeep('pvDwd', dwdHtml, '');
 
   const cleanLoras = loras.filter(l => l.role !== 'codecopsd' && l.role !== 'dwd_adapter');
-  _spFillKeep('pvLora2', `<option value="">无副 LoRA</option>` + cleanLoras.map(l => `<option value="${esc(l.filename)}" data-i18n-skip>${esc(l.filename)}</option>`).join(''), '');
+  _spFillKeep('pvLora2', `<option value="">无副 LoRA</option>` + cleanLoras.map(l => `<option value="${esc(l.filename)}" data-i18n-skip>${esc(modelPhysicalPath(l, 'loras'))}</option>`).join(''), '');
   ['video', 'swap', 'image'].forEach(k => renderExtraLoras(k));
 
   const lus = m.available_latent_upscalers || [];
@@ -573,7 +588,8 @@ export function populateModelSelectors() {
       && fn !== 'h3_upscaler_lms_v0.1_fp32.safetensors';
   });
   const luExtraOpts = extraLus.map(u => {
-    const lbl = _isTaomateLu(u) ? `TaoMate-RefVSR 2K · ${u.filename}` : u.filename;
+    const _luPhys = modelPhysicalPath(u, 'latent_upscale_models');
+    const lbl = _isTaomateLu(u) ? `TaoMate-RefVSR 2K · ${_luPhys}` : _luPhys;
     return `<option value="${esc(u.filename)}" data-i18n-skip>${esc(lbl)}${u.size_gb != null ? ` (${u.size_gb}G)` : ''}</option>`;
   }).join('');
   const luHtml = `<option value="off">关闭</option><option value="auto">自动选择已装二采模型</option>`
@@ -590,7 +606,7 @@ export function populateModelSelectors() {
 
   const cns = m.available_controlnets || [];
   const cnHtml = `<option value="off">关闭</option><option value="auto">自动选最佳 ControlNet v2</option>` +
-    cns.map(c => `<option value="${esc(c.filename)}" data-i18n-skip>${esc(c.filename)} (${c.size_gb}G)</option>`).join('');
+    cns.map(c => `<option value="${esc(c.filename)}" data-i18n-skip>${esc(modelPhysicalPath(c, 'model_patches'))} (${c.size_gb}G)</option>`).join('');
   _spFillKeep('pvControlnet', cnHtml, state.video.controlnet || 'off');
   _spFillKeep('psControlnet', cnHtml, state.swap.controlnet || 'off');
 
@@ -630,7 +646,7 @@ export function renderExtraLoras(kind) {
     const optsBody = cleanLoras.map(l => {
       const isSel = !matchedOnce && _matchLora(curFile, l.filename);
       if (isSel) matchedOnce = true;
-      return `<option value="${esc(l.filename)}"${isSel ? ' selected' : ''} data-i18n-skip>${esc(l.filename)}</option>`;
+      return `<option value="${esc(l.filename)}"${isSel ? ' selected' : ''} data-i18n-skip>${esc(modelPhysicalPath(l, 'loras'))}</option>`;
     }).join('');
     const optsHtml = `<option value="">选择 LoRA...</option>`
       + (curFile && !matchedOnce ? `<option value="${esc(curFile)}" selected data-i18n-skip>${esc(curFile)}</option>` : '')
@@ -1556,7 +1572,7 @@ export function renderDialList(kind) {
     const curKnown = dials.some(d => d.filename === curFile);
     const optsHtml = `<option value="">选择 Dial...</option>`
       + (curFile && !curKnown ? `<option value="${esc(curFile)}" selected data-i18n-skip>${esc(curFile)}</option>` : '')
-      + dials.map(d => `<option value="${esc(d.filename)}"${d.filename === curFile ? ' selected' : ''} data-i18n-skip>${esc(d.filename)}</option>`).join('');
+      + dials.map(d => `<option value="${esc(d.filename)}"${d.filename === curFile ? ' selected' : ''} data-i18n-skip>${esc(modelPhysicalPath(d, d.folder || 'dials'))}</option>`).join('');
     const stVal = item?.strength != null ? item.strength : 1.0;
     return `
       <div class="flex-control-row" style="display:flex;gap:5px;align-items:center;min-width:0;max-width:100%;">

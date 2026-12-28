@@ -700,5 +700,26 @@ def inspect_text_encoder_header(
         else:
             res["precision"] = "int8"
 
+    # convrot-256 guard: community encoders may smuggle a convrot:true JSON payload inside
+    # the *embed_tokens.comfy_quant U8 tensor; Tela cannot run convrot-256 TE layouts.
+    for k in keys:
+        if not k.endswith("embed_tokens.comfy_quant"):
+            continue
+        info = header.get(k) or {}
+        if str(info.get("dtype") or "").upper() != "U8":
+            continue
+        offs = info.get("data_offsets") or [0, 0]
+        try:
+            with open(file_path, "rb") as fh:
+                _hlen = struct.unpack("<Q", fh.read(8))[0]
+                fh.seek(8 + _hlen + int(offs[0]))
+                _raw = fh.read(max(0, int(offs[1]) - int(offs[0])))
+            _payload = json.loads(_raw.decode("utf-8", "replace"))
+        except (OSError, ValueError, TypeError, struct.error):
+            continue
+        if isinstance(_payload, dict) and _payload.get("convrot") is True:
+            res["reason"] = "convrot-256 量化文本编码器：embed_tokens.comfy_quant 载荷带 convrot:true，Tela 不兼容，请改用官方 INT8/BF16 编码器"
+            return res
+
     res["valid"] = True
     return res

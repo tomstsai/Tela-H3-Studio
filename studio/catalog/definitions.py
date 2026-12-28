@@ -768,6 +768,7 @@ NON_H3_MODEL_KEYWORDS = (
     "wan_",
     "ltx",
     "hunyuan",
+    "kandinsky",
     "qwen_image",
     "qwen-image",
     "qwen2",

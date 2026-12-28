@@ -524,12 +524,27 @@ export function renderModelManager() {
     </div>`;
   }).join('');
 
+  // Local copy: show real subfolder path incl. category prefix in quantizer-source dropdown
+  const modelPhysicalPath = (rec, cat) => {
+    const fn = String(rec?.filename || '').replace(/\\/g, '/');
+    if (!fn) return '';
+    const catLow = String(cat || '').toLowerCase();
+    const ap = String(rec?.abs_path || '').replace(/\\/g, '/');
+    if (catLow && ap) {
+      const idx = ap.toLowerCase().lastIndexOf('/' + catLow + '/');
+      if (idx >= 0) return ap.slice(idx + 1);
+      if (/^(clip|unet|checkpoints|diffusion_models)\//i.test(fn)) return fn;
+    }
+    const low = fn.toLowerCase();
+    if (!catLow || low === catLow || low.startsWith(catLow + '/')) return fn;
+    return `${catLow}/${fn}`;
+  };
   const int8Dits = (m.available_dit || []).filter(d => !d.from_fallback && (d.precision === 'int8' || d.precision === 'bf16'));
   const int8Tes = (m.available_text_encoders || []).filter(t => !t.from_fallback && t.precision === 'int8');
   const qSel = document.getElementById('quantSrcSel');
   const qOpts = [
-    ...int8Dits.map(d => `<option value="${esc(d.filename)}" data-cat="diffusion_models" data-i18n-skip>[DiT] ${esc(d.filename)} (${d.size_gb}G)</option>`),
-    ...int8Tes.map(t => `<option value="${esc(t.filename)}" data-cat="text_encoders" data-i18n-skip>[Text] ${esc(t.filename)} (${t.size_gb}G)</option>`),
+    ...int8Dits.map(d => `<option value="${esc(d.filename)}" data-cat="diffusion_models" data-i18n-skip>[DiT] ${esc(modelPhysicalPath(d, d.folder || 'diffusion_models'))} (${d.size_gb}G)</option>`),
+    ...int8Tes.map(t => `<option value="${esc(t.filename)}" data-cat="text_encoders" data-i18n-skip>[Text] ${esc(modelPhysicalPath(t, 'text_encoders'))} (${t.size_gb}G)</option>`),
   ];
   qSel.innerHTML = qOpts.length ? qOpts.join('') : `<option value="">未检测到本地 INT8/BF16 源模型</option>`;
   document.getElementById('quantFmtSel').value = doc.is_blackwell ? 'nvfp4' : 'int4';

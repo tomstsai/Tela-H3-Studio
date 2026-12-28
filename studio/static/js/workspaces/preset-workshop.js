@@ -10,6 +10,7 @@ import { callApiJson } from '../core/api-stream.js';
 import { openModelsHighlight } from '../modals/system-modals.js';
 import { renderRecipePills } from './preflight-queue.js';
 import { REFRAME_SCENE_CARDS, checkReframeMissing, collectReframeRequiredModels } from './video-reframe.js';
+import { modelPhysicalPath } from '../components/shared-panels.js';
 
 const _PW_DEFAULT_RECIPE_KEY = 'tela.ui.default_workshop_recipe';
 const _PW_CZX15_KNOTS = '1,0.99,0.975,0.95,0.915,0.87,0.81,0.735,0.645,0.545,0.435,0.325,0.22,0.13,0.055,0';
@@ -128,7 +129,8 @@ function _pwRenderLoraOptions(loras, savedVal, prefixChoices = [], showSize = fa
   html += loras.map(l => {
     const isSel = !matched && _pwLoraMatch(raw, l.filename);
     if (isSel) matched = true;
-    const lbl = showSize && l.size_gb != null ? `${l.filename} (${l.size_gb}G)` : l.filename;
+    const _phys = modelPhysicalPath(l, 'loras');
+    const lbl = showSize && l.size_gb != null ? `${_phys} (${l.size_gb}G)` : _phys;
     return `<option value="${esc(l.filename)}"${isSel ? ' selected' : ''} data-i18n-skip>${esc(lbl)}</option>`;
   }).join('');
   if (raw && !matched) {
@@ -874,7 +876,7 @@ function _pwRenderPartsBin() {
     const isCurMode = val => val === 'viggle_blend' ? (s.base.submode === 'viggle_swap' && s.base.role_input_mode === 'blended_frame') : (val === 'viggle_swap' ? (s.base.submode === 'viggle_swap' && s.base.role_input_mode !== 'blended_frame') : s.base.submode === val);
     const lockNote = pi.isRefLocked ? '<div class="pw-ref-lock-badge">🔒 多图参考 / 锁脸模式：底座已锁定为支持 Ref2VA 的模型</div>' : '';
     const advInner = `${lockNote}<div class="pw-knobs-grid">
-      ${_pwField('DiT 主模型权重', `<select onchange="pwUpdateField('base','checkpoint',this.value)"><option value="auto"${s.base.checkpoint === 'auto' ? ' selected' : ''}>${pi.isRefLocked ? '自动选择支持 Ref2VA 的底座' : '自动选择最佳已装底座'}</option>${filteredDits.map(d => `<option value="${esc(d.filename)}"${s.base.checkpoint === d.filename ? ' selected' : ''} data-i18n-skip>${esc(d.filename)} (${esc(String(d.precision || '').toUpperCase())})</option>`).join('')}</select>`)}
+      ${_pwField('DiT 主模型权重', `<select onchange="pwUpdateField('base','checkpoint',this.value)"><option value="auto"${s.base.checkpoint === 'auto' ? ' selected' : ''}>${pi.isRefLocked ? '自动选择支持 Ref2VA 的底座' : '自动选择最佳已装底座'}</option>${filteredDits.map(d => `<option value="${esc(d.filename)}"${s.base.checkpoint === d.filename ? ' selected' : ''} data-i18n-skip>${esc(modelPhysicalPath(d, d.folder || 'diffusion_models'))} (${esc(String(d.precision || '').toUpperCase())})</option>`).join('')}</select>`)}
       ${_pwField('DiT 量化精度', `<select onchange="pwUpdateField('base','dit_quant',this.value)">${_pwOpts([['auto', '自动'], ['nvfp4', 'NVFP4 (50系满血)'], ['nvfp4a8', 'NVFP4A8'], ['w4a8', 'W4A8 / INT4 (省显存)'], ['int8', 'INT8 (高兼容)'], ['bf16', 'BF16 原精度']], s.base.dit_quant)}</select>`)}
       ${_pwField('注意力精度 (Attn)', `<select onchange="pwUpdateField('base','attn_quant',this.value)">${_pwOpts([['auto', '自动 (默认)'], ['fp8', 'FP8 · 干净抗油腻 (40/50系)'], ['int8', 'INT8 · 通用抗油腻'], ['fp4', 'FP4 · 50系极速']], s.base.attn_quant || 'auto')}</select>`)}
       ${t !== 'image' ? _pwField('VAE 解码精度', `<select onchange="pwUpdateField('base','vae_dec_quant',this.value)">${_pwOpts([['int8', 'int8 (默认)'], ['int8:bf16', 'int8:bf16 (BF16 更细腻)'], ['fp16', 'fp16 (无损 · 需FP16 VAE)'], ['int4', 'int4 (仅30系省显存)']], s.base.vae_dec_quant || 'int8')}</select>`) : ''}

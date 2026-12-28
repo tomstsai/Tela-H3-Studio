@@ -326,10 +326,12 @@ def scan_models_directory(
                         continue
                     rel_name = rel_sub
                 else:
+                    # unet/ and checkpoints/ are read-only alias sources: always keep the
+                    # category-prefixed rel path so dropdowns show the real subfolder.
                     folder_rel = f"{folder_sub}/{rel_sub}"
                     if folder_rel.lower() in seen_dit_keys:
                         continue
-                    rel_name = folder_rel if key_name in seen_dit else rel_sub
+                    rel_name = folder_rel
                 h = inspect_safetensors_header(p, gpu_cc=gpu_cc, allow_unpruned_adaln=unpruned_ok)
                 if not h.get("is_h3_family", False):
                     continue
@@ -493,6 +495,39 @@ def scan_models_directory(
                     "compatible": False,
                     "reason": th["reason"],
                 })
+    # 4b. Scan clip/ as a read-only alias TE source (basenames absent from text_encoders/).
+    for root, is_fb in search_roots:
+        clip_dir = _cat_base(root, "clip")
+        if not clip_dir.is_dir():
+            continue
+        canonical_te_names = {q.name.lower() for q in _root_cat_files(root, "text_encoders")}
+        for q in _root_cat_files(root, "clip"):
+            te_key = q.name.lower()
+            if te_key in seen_te or te_key in canonical_te_names or q.stat().st_size < 100 * 1024 * 1024:
+                continue
+            th = inspect_text_encoder_header(q, gpu_cc=gpu_cc, allow_ampere_nvfp4=ampere_nvfp4_ok)
+            rel_clip = f"clip/{q.relative_to(clip_dir)}".replace("\\", "/")
+            if th["valid"]:
+                seen_te.add(te_key)
+                result["available_text_encoders"].append({
+                    "filename": rel_clip,
+                    "abs_path": str(q),
+                    "size_gb": round(q.stat().st_size / (1024**3), 2),
+                    "precision": th["precision"],
+                    "is_official": False,
+                    "label": te_labels.get(te_key, rel_clip),
+                    "from_fallback": is_fb,
+                })
+            elif th["is_h3"] and th["reason"]:
+                result["incompatible_dit"].append({
+                    "filename": rel_clip,
+                    "size_gb": round(q.stat().st_size / (1024**3), 2),
+                    "role": "text_encoder",
+                    "precision": th.get("precision", "other"),
+                    "compatible": False,
+                    "reason": th["reason"],
+                })
+
     result["available_text_encoders"].sort(
         key=lambda x: (te_prec_order.get(x["precision"], 8), 0 if x["is_official"] else 1, x["filename"].lower())
     )
