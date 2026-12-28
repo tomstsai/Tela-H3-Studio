@@ -569,18 +569,13 @@ function _spRefreshStats() {
   });
 }
 
-function _spDownloadZip(b64, filename) {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+function _spTriggerDownload(url, filename) {
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = filename || 'scene-pack.bunnypack.zip';
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
 function _spEnsureModal() {
@@ -622,12 +617,13 @@ export async function spExportScenePack() {
   if (!shots.length) return toast('当前没有可导出的分镜');
   try {
     toast('正在导出场景包...');
-    const res = await callApiJson('/api/scene-pack/export', {
+    // Streamed file download (not base64 JSON) so multi-hundred-MB packs work.
+    const res = await callApiJson('/api/scene-pack/export-file', {
       method: 'POST',
       body: JSON.stringify({ title: state.video.outName || '', shots }),
     });
-    if (!res?.ok || !res.zip_base64) throw new Error('导出失败');
-    _spDownloadZip(res.zip_base64, res.filename || 'scene-pack.bunnypack.zip');
+    if (!res?.ok || !res.download_url) throw new Error('导出失败');
+    _spTriggerDownload(res.download_url, res.filename);
     const warns = Array.isArray(res.warnings) ? res.warnings : [];
     if (warns.length) _spShowWarnings('导出提示', warns);
     else toast('场景包已导出');

@@ -12,6 +12,7 @@ from pathlib import Path
 import queue
 import shutil
 import subprocess
+import tempfile
 import time
 from typing import Any
 from urllib.parse import quote, unquote
@@ -20,6 +21,7 @@ import uuid
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel
+from starlette.background import BackgroundTask
 
 from studio.compilers.media_grid import validate_knots_csv
 from studio.core.config_store import (
@@ -72,6 +74,7 @@ from studio.services.media_gallery import (
 )
 from studio.services.scene_pack import (
     ScenePackError,
+    build_scene_pack_to_file,
     build_scene_pack_zip,
     parse_scene_pack_zip,
     strip_asset_hash_prefix,
@@ -651,6 +654,77 @@ def api_scene_pack_export(req: ScenePackExportReq) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+# Large scene packs (up to MAX_TOTAL_ASSET_BYTES = 1 GB) cannot travel as
+# base64 JSON: the browser string limit would cut exports off around 380 MB.
+# Instead the zip is written server-side and streamed back via a one-shot
+# download token; the temp file is deleted right after it is served.
+_SCENE_PACK_DL_DIRNAME = "tela-scene-pack-downloads"
+_SCENE_PACK_DL_TTL_SECONDS = 2 * 3600
+_SCENE_PACK_DOWNLOADS: dict[str, tuple[Path, str]] = {}
+
+
+def _scene_pack_dl_dir() -> Path:
+    d = Path(tempfile.gettempdir()) / _SCENE_PACK_DL_DIRNAME
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _unlink_quietly(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def _sweep_scene_pack_downloads() -> None:
+    """Drop expired temp zips and their tokens (crashed/abandoned exports)."""
+    now = time.time()
+    dl_dir = _scene_pack_dl_dir()
+    for fp in dl_dir.glob("*.zip"):
+        try:
+            if now - fp.stat().st_mtime > _SCENE_PACK_DL_TTL_SECONDS:
+                fp.unlink()
+        except OSError:
+            pass
+    for tok in [t for t, (p, _n) in _SCENE_PACK_DOWNLOADS.items() if not p.exists()]:
+        _SCENE_PACK_DOWNLOADS.pop(tok, None)
+
+
+@router.post("/api/scene-pack/export-file")
+def api_scene_pack_export_file(req: ScenePackExportReq) -> dict[str, Any]:
+    out_dir = Path(app_attr("OUTPUT_DIR", OUTPUT_DIR))
+    try:
+        _sweep_scene_pack_downloads()
+        token = uuid.uuid4().hex
+        dest = _scene_pack_dl_dir() / f"{token}.zip"
+        meta = build_scene_pack_to_file(dest, title=req.title, shots=req.shots, output_dir=out_dir)
+    except ScenePackError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _SCENE_PACK_DOWNLOADS[token] = (dest, str(meta["filename"]))
+    return {
+        "ok": True,
+        "download_url": f"/api/scene-pack/download/{token}",
+        "filename": meta["filename"],
+        "segment_count": meta["segment_count"],
+        "asset_count": meta["asset_count"],
+        "warnings": meta["warnings"],
+    }
+
+
+@router.get("/api/scene-pack/download/{token}")
+def api_scene_pack_download(token: str) -> FileResponse:
+    entry = _SCENE_PACK_DOWNLOADS.pop(token, None)
+    if entry is None or not entry[0].is_file():
+        raise HTTPException(status_code=404, detail="下载链接不存在或已过期")
+    dest, filename = entry
+    return FileResponse(
+        dest,
+        media_type="application/zip",
+        filename=filename,
+        background=BackgroundTask(_unlink_quietly, dest),
+    )
+
+
 @router.post("/api/scene-pack/import")
 async def api_scene_pack_import(file: UploadFile = File(...)) -> dict[str, Any]:
     content = await file.read()
@@ -726,7 +800,9 @@ __all__ = [
     "api_record_temp_prompt",
     "api_save_prompt",
     "api_save_recipe",
+    "api_scene_pack_download",
     "api_scene_pack_export",
+    "api_scene_pack_export_file",
     "api_scene_pack_import",
     "api_status",
     "api_storage_deduplicate",

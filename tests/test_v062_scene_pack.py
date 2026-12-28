@@ -55,6 +55,7 @@ from studio.services.scene_pack import (
     MAX_PICTURES,
     PACK_FORMAT,
     ScenePackError,
+    build_scene_pack_to_file,
     build_scene_pack_zip,
     pack_file_name,
     parse_scene_pack_zip,
@@ -189,6 +190,26 @@ class ScenePackServiceTests(unittest.TestCase):
         from studio.services import scene_pack as sp_mod
 
         self.assertGreaterEqual(sp_mod.MAX_TOTAL_ASSET_BYTES, sp_mod.MAX_ZIP_BYTES)
+        # Both sides now budget 1 GB so very large asset sets round-trip.
+        self.assertEqual(sp_mod.MAX_ZIP_BYTES, 1024 * 1024 * 1024)
+
+    def test_build_to_file_writes_valid_zip_and_cleans_partial(self) -> None:
+        ref = self.out_dir / "images" / "t.png"
+        ref.write_bytes(_png_bytes((10, 200, 30)))
+        dest = Path(self.td.name) / "out.zip"
+        meta = build_scene_pack_to_file(
+            dest, "ToFile", [{"prompt": "p", "seconds": 5, "ref": [str(ref)]}], self.out_dir
+        )
+        self.assertTrue(meta["ok"])
+        self.assertEqual(meta["asset_count"], 1)
+        self.assertNotIn("zip_base64", meta)
+        parsed = parse_scene_pack_zip(dest.read_bytes())
+        self.assertEqual(len(parsed["segments"]), 1)
+        # Failure path: nothing exportable -> no partial file left behind.
+        bad = Path(self.td.name) / "bad.zip"
+        with self.assertRaises(ScenePackError):
+            build_scene_pack_to_file(bad, "x", [], self.out_dir)
+        self.assertFalse(bad.exists())
 
     def test_pack_file_name_sanitizes(self) -> None:
         self.assertEqual(pack_file_name("a/b:c*d"), "a_b_c_d.bunnypack.zip")
@@ -369,6 +390,40 @@ class ScenePackEndpointTests(unittest.TestCase):
     def test_export_endpoint_rejects_empty_shots(self) -> None:
         with patch.object(studio_app, "OUTPUT_DIR", self.out_dir):
             res = self.client.post("/api/scene-pack/export", json={"title": "", "shots": []})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("没有可导出的分镜内容", res.json()["detail"])
+
+    def test_export_file_then_download_roundtrip(self) -> None:
+        from studio.routes import workspace_routes as wr_mod
+
+        ref = self.out_dir / "images" / "hero.png"
+        ref.write_bytes(_png_bytes((5, 5, 5)))
+        shots = [{"prompt": "p", "seconds": 5, "ref": [str(ref)]}]
+        with patch.object(studio_app, "OUTPUT_DIR", self.out_dir):
+            res = self.client.post("/api/scene-pack/export-file", json={"title": "DL", "shots": shots})
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["filename"], "DL.bunnypack.zip")
+        self.assertNotIn("zip_base64", data)
+        token = data["download_url"].rsplit("/", 1)[-1]
+        dest, _name = wr_mod._SCENE_PACK_DOWNLOADS[token]
+        self.assertTrue(dest.is_file())
+
+        dl = self.client.get(data["download_url"])
+        self.assertEqual(dl.status_code, 200)
+        self.assertIn("attachment", dl.headers.get("content-disposition", ""))
+        parsed = parse_scene_pack_zip(dl.content)
+        self.assertEqual(len(parsed["segments"]), 1)
+
+        # Token is single-use and the temp zip is deleted after serving.
+        self.assertFalse(dest.is_file())
+        again = self.client.get(data["download_url"])
+        self.assertEqual(again.status_code, 404)
+
+    def test_export_file_endpoint_rejects_empty_shots(self) -> None:
+        with patch.object(studio_app, "OUTPUT_DIR", self.out_dir):
+            res = self.client.post("/api/scene-pack/export-file", json={"title": "", "shots": []})
         self.assertEqual(res.status_code, 400)
         self.assertIn("没有可导出的分镜内容", res.json()["detail"])
 

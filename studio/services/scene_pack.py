@@ -33,15 +33,18 @@ MIN_PACK_SECONDS = 0.5
 MAX_PACK_SECONDS = 15.0
 MIN_STUDIO_SECONDS = 1.0
 MAX_STUDIO_SECONDS = 30.0
-MAX_ZIP_BYTES = 200 * 1024 * 1024
+# 1 GB budget for both directions. The importer (MAX_ZIP_BYTES) and the
+# exporter (MAX_TOTAL_ASSET_BYTES) must stay in sync or a pack that was just
+# imported could not be re-exported (real-world case: an 181 MB pack failed
+# to re-export under the old 150 MB export cap). Large exports are served as
+# streamed file downloads, so the 1 GB zip never travels as base64 JSON.
+MAX_ZIP_BYTES = 1024 * 1024 * 1024
 MAX_ASSET_BYTES = 60 * 1024 * 1024
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 MAX_PROMPT_FILE_BYTES = 256 * 1024
 MAX_ZIP_ENTRIES = 512
-# Round-trip parity: the importer accepts up to MAX_ZIP_BYTES of uncompressed
-# member bytes, so the exporter must allow at least as much or a pack that was
-# just imported could not be re-exported (real-world case: an 181 MB pack).
-MAX_TOTAL_ASSET_BYTES = 200 * 1024 * 1024
+# Round-trip parity: the exporter must allow at least as much as the importer.
+MAX_TOTAL_ASSET_BYTES = 1024 * 1024 * 1024
 
 _HASH_PREFIX_RE = re.compile(r"^[0-9a-f]{12}_")
 _BAD_FILENAME_RE = re.compile(r'[\\/:*?"<>|\r\n\t]+')
@@ -101,15 +104,8 @@ def _shot_ref_list(sh: dict[str, Any]) -> list[str]:
     return [str(x).strip() for x in raw if str(x or "").strip()]
 
 
-def build_scene_pack_zip(title: str, shots: Any, output_dir: Any) -> dict[str, Any]:
-    """Build a BUNNY.Pack/1 archive from Studio storyboard shots.
-
-    ``shots`` are Studio shot dicts (``prompt`` / ``seconds`` / ``chain`` /
-    ``ref`` with absolute media paths). Returns ``{ok, zip_base64, filename,
-    segment_count, asset_count, warnings}``. Asset bytes are deduplicated by
-    SHA-256 and must live under ``output_dir``; anything else is skipped
-    with a warning instead of aborting the export.
-    """
+def _build_scene_pack(title: str, shots: Any, output_dir: Any, zf: zipfile.ZipFile) -> dict[str, Any]:
+    """Build pack members into an open ``zf``; returns meta without zip bytes."""
     root = Path(output_dir).resolve() if output_dir else Path.cwd()
     shot_list = shots if isinstance(shots, list) else []
     segments: list[dict[str, Any]] = []
@@ -190,19 +186,54 @@ def build_scene_pack_zip(title: str, shots: Any, output_dir: Any) -> dict[str, A
     title_clean = str(title or "").strip()[:80] or "未命名场景包"
     manifest = {"format": PACK_FORMAT, "title": title_clean, "segments": segments}
     manifest_bytes = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("manifest.json", manifest_bytes)
-        for arc, data in pool.values():
-            zf.writestr(arc, data)
+    zf.writestr("manifest.json", manifest_bytes)
+    for arc, data in pool.values():
+        zf.writestr(arc, data)
     return {
-        "ok": True,
-        "zip_base64": base64.b64encode(buf.getvalue()).decode("ascii"),
         "filename": pack_file_name(title_clean),
         "segment_count": len(segments),
         "asset_count": len(pool),
         "warnings": warnings,
     }
+
+
+def build_scene_pack_zip(title: str, shots: Any, output_dir: Any) -> dict[str, Any]:
+    """Build a BUNNY.Pack/1 archive from Studio storyboard shots.
+
+    ``shots`` are Studio shot dicts (``prompt`` / ``seconds`` / ``chain`` /
+    ``ref`` with absolute media paths). Returns ``{ok, zip_base64, filename,
+    segment_count, asset_count, warnings}``. Asset bytes are deduplicated by
+    SHA-256 and must live under ``output_dir``; anything else is skipped
+    with a warning instead of aborting the export.
+    """
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        meta = _build_scene_pack(title, shots, output_dir, zf)
+    meta["ok"] = True
+    meta["zip_base64"] = base64.b64encode(buf.getvalue()).decode("ascii")
+    return meta
+
+
+def build_scene_pack_to_file(dest_path: Any, title: str, shots: Any, output_dir: Any) -> dict[str, Any]:
+    """Write the pack straight to ``dest_path`` (no base64) for large exports.
+
+    Same semantics as :func:`build_scene_pack_zip` minus ``zip_base64``; on
+    any failure the partially written file is removed so a truncated archive
+    is never served. Needed because multi-hundred-MB packs cannot travel as
+    base64 JSON (the browser string limit would cap exports around 380 MB).
+    """
+    dest = Path(dest_path)
+    try:
+        with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
+            meta = _build_scene_pack(title, shots, output_dir, zf)
+    except Exception:
+        try:
+            dest.unlink()
+        except OSError:
+            pass
+        raise
+    meta["ok"] = True
+    return meta
 
 
 def _collect_pack_assets(

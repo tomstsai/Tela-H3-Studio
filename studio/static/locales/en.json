@@ -7674,5 +7674,6 @@
   "项目名称不能为空": "Project name cannot be empty",
   "项目已改名为": "Project renamed to",
   "展开": "Expand",
-  "去重": "dedup"
+  "去重": "dedup",
+  "下载链接不存在或已过期": "Download link not found or expired"
 }
