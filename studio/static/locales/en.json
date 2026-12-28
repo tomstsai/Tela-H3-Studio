@@ -4623,7 +4623,7 @@
   "移除参考图": "Remove reference",
   "全局参考图最多支持": "Global references support up to",
   "单镜参考图最多支持": "Per-shot references support up to",
-  "全局参考图最多支持 9 张": "Up to 9 global references supported",
+  "全局参考图最多支持 15 张": "Up to 15 global references supported",
   "单镜参考图最多支持 9 张": "Up to 9 references per shot supported",
   "依赖": "dependency",
   "请执行": "please run",
@@ -7669,5 +7669,9 @@
   "条音频超出上限未导入": "audio tracks exceeded the limit and were not imported",
   "正在导入场景包": "Importing scene pack...",
   "正在导出场景包": "Exporting scene pack...",
-  "追加导入": "Append import"
+  "追加导入": "Append import",
+  "修改项目名称": "Change project name",
+  "项目名称不能为空": "Project name cannot be empty",
+  "项目已改名为": "Project renamed to",
+  "展开": "Expand"
 }

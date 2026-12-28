@@ -1464,6 +1464,7 @@ function _pmRenderList() {
           <div class="sub" style="font-size:11px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(String(p.updated_at || ''))}${badges.length ? ' · ' + badges.join(' · ') : ''}${note ? ' · ' + esc(note) : ''}</div>
         </div>
         <button type="button" class="btn btn-sm btn-blue" onclick="loadProject('${esc(String(p.id))}')">载入</button>
+        <button type="button" class="btn btn-sm" onclick="renameProject('${esc(String(p.id))}')" title="修改项目名称">改名</button>
         <button type="button" class="btn btn-sm" onclick="overwriteProject('${esc(String(p.id))}')" title="用当前工作区状态覆盖该项目保存的参数">覆盖</button>
         <button type="button" class="btn btn-sm" onclick="deleteProject('${esc(String(p.id))}')" title="删除项目（不会删除已上传素材）">删除</button>
       </div>`;
@@ -1569,10 +1570,40 @@ async function loadProject(id) {
   }
 }
 
+async function renameProject(id) {
+  const proj = _pmProjects.find(p => p.id === id);
+  if (!proj) return toast('项目不存在');
+  const next = prompt('修改项目名称', String(proj.name || ''));
+  if (next == null) return;
+  const name = next.trim();
+  if (!name) return toast('项目名称不能为空');
+  if (name === String(proj.name || '')) return;
+  try {
+    const res = await callApiJson('/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: proj.id,
+        name,
+        note: proj.note || '',
+        task: proj.task || 'video',
+        params: proj.params && typeof proj.params === 'object' ? proj.params : {},
+        patch: proj.patch && typeof proj.patch === 'object' ? proj.patch : {},
+        summary: proj.summary && typeof proj.summary === 'object' ? proj.summary : {},
+      }),
+    });
+    _pmProjects = Array.isArray(res?.projects) ? res.projects : _pmProjects;
+    _pmRenderList();
+    toast(`项目已改名为「${name}」`);
+  } catch (err) {
+    toast(err.message || String(err));
+  }
+}
+
 async function deleteProject(id) {
   const proj = _pmProjects.find(p => p.id === id);
   if (!proj) return;
-  if (confirm(`删除项目「${proj.name}」？已上传的素材不会被删除。`)) return;
+  if (!confirm(`删除项目「${proj.name}」？已上传的素材不会被删除。`)) return;
   try {
     const res = await callApiJson(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
     _pmProjects = Array.isArray(res?.projects) ? res.projects : _pmProjects;
@@ -1626,5 +1657,6 @@ registerActions({
   saveCurrentProject,
   overwriteProject,
   loadProject,
+  renameProject,
   deleteProject,
 });

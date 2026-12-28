@@ -1476,8 +1476,53 @@ export function renderVidDrops() {
   updateStepSummaries();
 }
 
+/* ---------- Global refs: collapse & display mode (persisted per browser) ---------- */
+
+const SGREFS_PREF_KEY = 'tela.ui.shotsGrefs';
+function _sgrefsPref() {
+  try {
+    const p = JSON.parse((typeof localStorage !== 'undefined' && localStorage.getItem(SGREFS_PREF_KEY)) || '{}');
+    return { collapsed: p.collapsed === true, mode: p.mode === 'grid' ? 'grid' : 'list' };
+  } catch { return { collapsed: false, mode: 'list' }; }
+}
+function _sgrefsSavePref(pref) {
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(SGREFS_PREF_KEY, JSON.stringify(pref)); } catch {}
+}
+function _sgrefsSyncControls() {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  const pref = _sgrefsPref();
+  const n = (Array.isArray(state.video.shotsRefs) ? state.video.shotsRefs : []).length;
+  [['bShotsGlobalRefsBox', 'bShotsGrefsCtl'], ['pShotsGlobalRefsBox', 'pShotsGrefsCtl']].forEach(([boxId, ctlId]) => {
+    const box = document.getElementById(boxId);
+    if (!box) return;
+    let ctl = document.getElementById(ctlId);
+    if (!ctl) {
+      ctl = document.createElement('div');
+      ctl.id = ctlId;
+      ctl.className = 'shots-grefs-ctl';
+      (box.firstElementChild || box).appendChild(ctl);
+    }
+    ctl.innerHTML = `<span class="seg"><button type="button" class="seg-item${pref.mode === 'list' ? ' active' : ''}" onclick="setShotsGrefsMode('list')">列表</button><button type="button" class="seg-item${pref.mode === 'grid' ? ' active' : ''}" onclick="setShotsGrefsMode('grid')">网格</button></span><button type="button" class="btn btn-sm" onclick="toggleShotsGrefsCollapsed()">${pref.collapsed ? `展开 (${n})` : '收起'}</button>`;
+  });
+}
+
+export function toggleShotsGrefsCollapsed() {
+  const pref = _sgrefsPref();
+  pref.collapsed = !pref.collapsed;
+  _sgrefsSavePref(pref);
+  renderShotsGlobalRefs();
+}
+
+export function setShotsGrefsMode(mode) {
+  const pref = _sgrefsPref();
+  pref.mode = mode === 'grid' ? 'grid' : 'list';
+  _sgrefsSavePref(pref);
+  renderShotsGlobalRefs();
+}
+
 export function renderShotsGlobalRefs() {
   const list = Array.isArray(state.video.shotsRefs) ? state.video.shotsRefs : [];
+  const pref = _sgrefsPref();
   let pIdx = 0, aIdx = 0;
   const html = list.map((it, idx) => {
     const isAud = it.media_type === 'audio' || /\.(wav|mp3|m4a|flac|ogg|aac)$/i.test(it.path || it.name || '');
@@ -1492,8 +1537,10 @@ export function renderShotsGlobalRefs() {
     const el = document.getElementById(id);
     if (!el) return;
     el.innerHTML = html;
-    el.classList?.toggle('hidden', list.length === 0);
+    el.classList?.toggle('hidden', list.length === 0 || pref.collapsed);
+    el.classList?.toggle('ref-grid', pref.mode === 'grid');
   });
+  _sgrefsSyncControls();
 }
 
 export function removeShotsGlobalRef(idx) {
@@ -1713,6 +1760,6 @@ registerActions({
   syncShotsSplitExport, _findSameFamilyLoraForRole, setShotsMode, setVidSubmode, alignSamplingForLora, onVideoCkptChange, onSwapCkptChange, onVideoDwdChange, markProCustom,
   computeSchedulerKnots, onSchedulerPresetChange, onShiftInput, onStepsInput, onKnotsInput, onCfgInput, onSamplerChange, onStepCacheChange, enforceManualFoolproofing,
   applyFieldHighlights, snapWindowInputs, toggleExpertOverride, onVidDurPreset, syncVidField, syncBeginnerRecipeSelect, updateBeginnerSyncBanner, onBeginnerRecipeChange,
-  resetVideoToAuto, resetBeginnerAuto, drawSig, renderProDualPassBanner, disableProDualPass, renderVidDrops, renderShotsGlobalRefs, removeShotsGlobalRef, removeShotRef, clearVidFrame, renderVidMultiList,
+  resetVideoToAuto, resetBeginnerAuto, drawSig, renderProDualPassBanner, disableProDualPass, renderVidDrops, renderShotsGlobalRefs, removeShotsGlobalRef, removeShotRef, clearVidFrame, renderVidMultiList, toggleShotsGrefsCollapsed, setShotsGrefsMode,
   aiVideoPrompt, insertCutSymbol, fillVidTemplate,
 });

@@ -448,7 +448,7 @@ export function applyUploadedFile(target, d) {
     const isAudItem = (x) => x?.media_type === 'audio' || /\.(wav|mp3|m4a|flac|ogg|aac)$/i.test(x?.path || x?.name || '');
     const imgCnt = state.video.shotsRefs.filter(x => !isAudItem(x)).length;
     const audCnt = state.video.shotsRefs.filter(isAudItem).length;
-    if (mType === 'image' && imgCnt >= 9) return toast('全局参考图最多支持 9 张');
+    if (mType === 'image' && imgCnt >= 15) return toast('全局参考图最多支持 15 张');
     if (mType === 'audio' && audCnt >= 16) return toast('全局音色参考最多支持 16 条');
     state.video.shotsRefs.push({ path: d.path, url: d.url, name: d.orig_name, media_type: mType, sizeMode: '', promptOnly: false });
     invokeAction('renderShotsGlobalRefs');
