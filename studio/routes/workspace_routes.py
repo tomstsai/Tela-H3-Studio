@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import io
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ import uuid
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from pydantic import BaseModel
 
 from studio.compilers.media_grid import validate_knots_csv
 from studio.core.config_store import (
@@ -67,6 +69,12 @@ from studio.services.media_gallery import (
     toggle_gallery_star_service,
     upload_media_file,
     upscale_source_file,
+)
+from studio.services.scene_pack import (
+    ScenePackError,
+    build_scene_pack_zip,
+    parse_scene_pack_zip,
+    strip_asset_hash_prefix,
 )
 
 router = APIRouter()
@@ -629,6 +637,74 @@ def api_open_folder() -> dict[str, Any]:
     return {"ok": True, "path": str(out_dir)}
 
 
+class ScenePackExportReq(BaseModel):
+    title: str = ""
+    shots: list[dict[str, Any]] = []
+
+
+@router.post("/api/scene-pack/export")
+def api_scene_pack_export(req: ScenePackExportReq) -> dict[str, Any]:
+    out_dir = Path(app_attr("OUTPUT_DIR", OUTPUT_DIR))
+    try:
+        return build_scene_pack_zip(title=req.title, shots=req.shots, output_dir=out_dir)
+    except ScenePackError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/api/scene-pack/import")
+async def api_scene_pack_import(file: UploadFile = File(...)) -> dict[str, Any]:
+    content = await file.read()
+    try:
+        parsed = parse_scene_pack_zip(content)
+    except ScenePackError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    warnings = list(parsed.get("warnings") or [])
+    upload_one = app_attr("upload_media_file", upload_media_file)
+
+    async def _import_arc(arc: str) -> dict[str, Any] | None:
+        blob = (parsed.get("assets") or {}).get(arc)
+        if blob is None:
+            return None
+        name = strip_asset_hash_prefix(arc)
+        try:
+            res = await upload_one(UploadFile(filename=name, file=io.BytesIO(blob)))
+        except HTTPException as exc:
+            warnings.append(f"{name} 导入失败：{exc.detail}")
+            return None
+        except Exception:
+            warnings.append(f"{name} 导入失败")
+            return None
+        return {
+            "path": str(res.get("path") or ""),
+            "url": str(res.get("url") or ""),
+            "name": str(res.get("orig_name") or res.get("filename") or name),
+            "media_type": str(res.get("media_type") or ""),
+        }
+
+    shots_out: list[dict[str, Any]] = []
+    for seg in parsed.get("segments") or []:
+        pics_out: list[dict[str, Any]] = []
+        for arc in seg.get("pictures") or []:
+            item = await _import_arc(arc)
+            if item:
+                pics_out.append(item)
+        auds_out: list[dict[str, Any]] = []
+        for arc in seg.get("audios") or []:
+            item = await _import_arc(arc)
+            if item:
+                auds_out.append(item)
+        shots_out.append(
+            {
+                "prompt": seg.get("prompt") or "",
+                "seconds": seg.get("duration"),
+                "chain": bool(seg.get("chain")),
+                "pictures": pics_out,
+                "audios": auds_out,
+            }
+        )
+    return {"ok": True, "title": parsed.get("title") or "", "warnings": warnings, "shots": shots_out}
+
+
 __all__ = [
     "api_delete_recipe",
     "api_delete_saved_prompt",
@@ -650,6 +726,8 @@ __all__ = [
     "api_record_temp_prompt",
     "api_save_prompt",
     "api_save_recipe",
+    "api_scene_pack_export",
+    "api_scene_pack_import",
     "api_status",
     "api_storage_deduplicate",
     "api_storage_duplicates",

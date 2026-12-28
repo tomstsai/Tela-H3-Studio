@@ -192,6 +192,7 @@ export function renderShotCards() {
     btn.classList.toggle('hidden', readyClips < 2);
     if (readyClips >= 2) btn.textContent = `拼接已出分镜 (${readyClips})`;
   });
+  _spRefreshStats();
 }
 
 export async function chainPrevShotLastFrame(idx) {
@@ -513,6 +514,243 @@ export function sgpApply() {
   toast('本镜参考图已更新');
 }
 
+/* ---------- Smart scene pack (BUNNY.Pack/1 interchange for storyboard shots) ---------- */
+
+let _spPreview = null;
+
+const _SP_TARGETS = [
+  { box: 'pv-shots-box', pfx: 'p' },
+  { box: 'bv-shots-box', pfx: 'b' },
+];
+
+function _spShots() {
+  return Array.isArray(state.video.shots) ? state.video.shots : [];
+}
+
+function _spCountRefs(sh) {
+  const refs = Array.isArray(sh?.ref) ? sh.ref : (typeof sh?.ref === 'string' && sh.ref.trim() ? [sh.ref] : []);
+  return refs.filter(Boolean).length;
+}
+
+/* Injects the scene-pack panel into both storyboard boxes on demand and keeps the
+ * live stats line in sync; safe to call from renderShotCards() on every mutation. */
+function _spRefreshStats() {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  const shots = _spShots();
+  let totalSec = 0;
+  let refCount = 0;
+  shots.forEach(sh => {
+    totalSec += Number(sh?.seconds) || 5;
+    refCount += _spCountRefs(sh);
+  });
+  const total = Math.round(totalSec * 10) / 10;
+  _SP_TARGETS.forEach(({ box: boxId, pfx }) => {
+    const box = document.getElementById(boxId);
+    if (!box) return;
+    let panel = document.getElementById(`${pfx}ScenePackPanel`);
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = `${pfx}ScenePackPanel`;
+      panel.style.cssText = 'margin-top:10px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;';
+      panel.innerHTML = `
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:13px;font-weight:700;">智能场景包</span>
+          <span class="badge" id="${pfx}SpStats" style="font-weight:400;"></span>
+          <span style="flex:1;"></span>
+          <button type="button" class="btn btn-sm btn-blue" onclick="spExportScenePack()">导出场景包</button>
+          <button type="button" class="btn btn-sm" onclick="spPickScenePack()">导入场景包</button>
+        </div>
+        <div class="sub" style="margin-top:4px;font-size:11.5px;opacity:.75;">导出分镜场景包（BUNNY.Pack/1），或从场景包导入分镜</div>`;
+      box.appendChild(panel);
+    }
+    const stats = document.getElementById(`${pfx}SpStats`);
+    if (stats) stats.textContent = `${shots.length} 镜 · 总时长 ${total}s · 参考图 ${refCount} 张`;
+  });
+}
+
+function _spDownloadZip(b64, filename) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function _spEnsureModal() {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  if (document.getElementById('spPackModal')) return;
+  const holder = document.createElement('div');
+  holder.innerHTML = `<div class="mask" id="spPackModal" onclick="if(event.target===this)closeModal('spPackModal')">
+  <div class="modal" style="max-width:560px;">
+    <div class="modal-h">
+      <div>
+        <div style="font-size:15.5px;font-weight:700;" id="spPackModalTitle"></div>
+        <div class="sub" id="spPackModalSub"></div>
+      </div>
+      <button class="btn btn-sm" onclick="closeModal('spPackModal')">关闭</button>
+    </div>
+    <div class="modal-b" id="spPackModalBody" style="max-height:52vh;overflow:auto;"></div>
+    <div id="spPackModalFoot" style="flex-shrink:0;display:flex;gap:8px;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--line);"></div>
+  </div>
+</div>`;
+  document.body.appendChild(holder.firstElementChild);
+}
+
+function _spShowWarnings(title, warnings) {
+  _spEnsureModal();
+  const t = document.getElementById('spPackModalTitle');
+  const s = document.getElementById('spPackModalSub');
+  const b = document.getElementById('spPackModalBody');
+  const f = document.getElementById('spPackModalFoot');
+  if (!t || !b || !f) return;
+  t.textContent = title;
+  if (s) s.textContent = '';
+  b.innerHTML = warnings.map(w => `<div style="padding:4px 0;border-bottom:1px dashed var(--line);font-size:12.5px;">${esc(w)}</div>`).join('');
+  f.innerHTML = `<button type="button" class="btn btn-blue" onclick="closeModal('spPackModal')">关闭</button>`;
+  invokeAction('openModal', 'spPackModal');
+}
+
+export async function spExportScenePack() {
+  const shots = _spShots();
+  if (!shots.length) return toast('当前没有可导出的分镜');
+  try {
+    toast('正在导出场景包...');
+    const res = await callApiJson('/api/scene-pack/export', {
+      method: 'POST',
+      body: JSON.stringify({ title: state.video.outName || '', shots }),
+    });
+    if (!res?.ok || !res.zip_base64) throw new Error('导出失败');
+    _spDownloadZip(res.zip_base64, res.filename || 'scene-pack.bunnypack.zip');
+    const warns = Array.isArray(res.warnings) ? res.warnings : [];
+    if (warns.length) _spShowWarnings('导出提示', warns);
+    else toast('场景包已导出');
+  } catch (err) {
+    toast(err.message || '导出失败');
+  }
+}
+
+export function spPickScenePack() {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+  let input = document.getElementById('spPackFileInput');
+  if (!input) {
+    input = document.createElement('input');
+    input.type = 'file';
+    input.id = 'spPackFileInput';
+    input.accept = '.zip';
+    input.style.display = 'none';
+    input.onchange = () => spHandleScenePackFile(input);
+    document.body.appendChild(input);
+  }
+  input.value = '';
+  input.click();
+}
+
+export async function spHandleScenePackFile(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  try {
+    toast('正在导入场景包...');
+    const fd = new FormData();
+    fd.append('file', file);
+    const resp = await fetch('/api/scene-pack/import', { method: 'POST', body: fd });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(typeof data?.detail === 'string' ? data.detail : '导入失败');
+    _spPreview = data;
+    _spRenderPreview(data);
+  } catch (err) {
+    toast(err.message || '导入失败');
+  } finally {
+    if (input) input.value = '';
+  }
+}
+
+function _spRenderPreview(data) {
+  _spEnsureModal();
+  const shots = Array.isArray(data?.shots) ? data.shots : [];
+  const title = document.getElementById('spPackModalTitle');
+  const sub = document.getElementById('spPackModalSub');
+  const body = document.getElementById('spPackModalBody');
+  const foot = document.getElementById('spPackModalFoot');
+  if (!title || !body || !foot) return;
+  title.textContent = '场景包预览';
+  if (sub) sub.textContent = [data?.title || '', `${shots.length} 段`].filter(Boolean).join(' · ');
+  const rows = shots.map((sh, i) => {
+    const pics = Array.isArray(sh.pictures) ? sh.pictures.length : 0;
+    const auds = Array.isArray(sh.audios) ? sh.audios.length : 0;
+    const prompt = String(sh.prompt || '').trim() || '（无提示词）';
+    const excerpt = prompt.length > 60 ? `${prompt.slice(0, 60)}...` : prompt;
+    return `<div style="padding:6px 0;border-bottom:1px dashed var(--line);">
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px;">
+        <span class="badge b-blue mono" data-i18n-skip>${i + 1}</span>
+        <span class="mono" data-i18n-skip>${Number(sh.seconds) || 5}s</span>
+        <span class="badge ${sh.chain ? 'b-green' : ''}">${sh.chain ? '续接' : '切镜'}</span>
+        <span>${pics} 张参考图</span>
+        ${auds ? `<span>${auds} 条音频</span>` : ''}
+      </div>
+      <div style="font-size:12px;opacity:.8;margin-top:3px;" data-i18n-skip>${esc(excerpt)}</div>
+    </div>`;
+  }).join('');
+  const warns = Array.isArray(data?.warnings) ? data.warnings : [];
+  body.innerHTML = rows + (warns.length
+    ? `<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--soft);font-size:12px;">
+        <div style="font-weight:600;margin-bottom:4px;">导入提示</div>
+        ${warns.map(w => `<div>${esc(w)}</div>`).join('')}
+      </div>`
+    : '');
+  foot.innerHTML = `
+    <button type="button" class="btn" onclick="closeModal('spPackModal')">取消</button>
+    <button type="button" class="btn" onclick="spApplyScenePack('append')">追加导入</button>
+    <button type="button" class="btn btn-blue" onclick="spApplyScenePack('replace')">导入并替换</button>`;
+  invokeAction('openModal', 'spPackModal');
+}
+
+export function spApplyScenePack(mode) {
+  const data = _spPreview;
+  if (!data) return;
+  const incoming = Array.isArray(data.shots) ? data.shots : [];
+  if (!incoming.length) {
+    invokeAction('closeModal', 'spPackModal');
+    return toast('场景包内容为空');
+  }
+  const mapped = incoming.map(seg => {
+    const pics = (Array.isArray(seg.pictures) ? seg.pictures : []).filter(p => p && p.path);
+    return {
+      prompt: String(seg.prompt || ''),
+      seconds: Math.min(30, Math.max(1, Number(seg.seconds) || 5)),
+      chain: !!seg.chain,
+      ref: pics.map(p => p.path),
+      refMeta: pics.map(p => ({ path: p.path, url: p.url || '', name: p.name || '' })),
+    };
+  });
+  if (mode === 'replace') state.video.shots = mapped;
+  else state.video.shots = [...(state.video.shots || []), ...mapped];
+  // Pack audio tracks ride along in the global shot reference list (audio cap 16).
+  if (!Array.isArray(state.video.shotsRefs)) state.video.shotsRefs = [];
+  let audSkipped = 0;
+  incoming.forEach(seg => {
+    (Array.isArray(seg.audios) ? seg.audios : []).forEach(item => {
+      if (!item?.path) return;
+      const audioCount = state.video.shotsRefs.filter(x => _sgpIsAudioItem(x)).length;
+      if (audioCount >= 16) { audSkipped += 1; return; }
+      state.video.shotsRefs.push({ path: item.path, url: item.url || '', name: item.name || '', media_type: item.media_type || 'audio' });
+    });
+  });
+  invokeAction('closeModal', 'spPackModal');
+  invokeAction('setVidSubmode', 'shots');
+  _spPreview = null;
+  renderShotCards();
+  updateStepSummaries();
+  invokeAction('schedulePreview');
+  const base = mode === 'replace' ? `已替换为 ${mapped.length} 个分镜` : `已追加 ${mapped.length} 个分镜`;
+  toast(base + (audSkipped ? `，${audSkipped} 条音频超出上限未导入` : ''));
+}
+
 registerActions({
   _shotBaseName,
   _parseShotRefmodItem,
@@ -534,4 +772,8 @@ registerActions({
   sgpMove,
   sgpRemove,
   sgpApply,
+  spExportScenePack,
+  spPickScenePack,
+  spHandleScenePackFile,
+  spApplyScenePack,
 });

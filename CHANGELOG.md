@@ -19,6 +19,12 @@ All notable changes to **Tela Studio** are documented in this file.
 ### Storyboard: Pick Shot References from Global References
 - Added a **"+ From Global Refs"** button on every shot card's reference strip: pick already-uploaded global reference images (shown with their `<Picture N>` badges), reorder them up/down, and apply up to 9 as the shot's per-shot references in the chosen order, so `<Picture N>` tokens in the shot prompt line up with the mounted images. The disk-pick **"+ Shot Ref"** flow and existing ref chips keep working unchanged.
 
+### Smart Scene Packs (BUNNY.Pack/1 Interchange)
+- The storyboard shot area of the Assets & Script workspace (both Pro and Beginner modes) gains a **Smart scene pack** panel with live shot count / total duration / reference-image stats, plus one-click **Export scene pack** and **Import scene pack** buttons.
+- Export follows the open `BUNNY.Pack/1` ZIP protocol (`manifest.json` + `assets/`): shots map to segments (first segment forced to a hard cut, later ones follow the "continue from previous shot" flag), reference images are deduplicated by SHA-256; missing/outside/unsupported/oversized reference files are skipped with warnings instead of aborting the export, and durations are folded into the protocol range (0.5–15s).
+- Import shows a preview modal (segment list + warnings) with **Import and replace** or **Append import** choices; pack assets are copied into the uploads folder and mounted as per-shot references, audio tracks append to the global reference list (cap 16); zip-slip, entry-count, size, and `<Picture N>`/`<Audio N>` placeholder bounds are all hard-validated.
+- By design no LoRA / recipe fields are read or written — Studio does not switch models per segment.
+
 ---
 
 ## v0.5.9 (2026-12-24)
