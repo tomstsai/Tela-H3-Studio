@@ -313,6 +313,8 @@ export function applyRecipe(id, opts = {}) {
   _pqSetVal('pvStepCache', p.step_cache || 'off');
   _pqSetVal('pvSpectral', p.spectral || 'off');
   state.video.spectral = p.spectral || 'off';
+  const rtokVal = String(p.ref_tokens || 'full').trim().toLowerCase();
+  state.video.refTokens = (rtokVal === 'codec' || rtokVal.startsWith('pcrg')) ? rtokVal : 'full';
   const pnaVal = (p.prefix_noise_aug != null && Number(p.prefix_noise_aug) > 0) ? String(Math.min(0.5, Number(p.prefix_noise_aug))) : '';
   _pqSetVal('pvPrefixNoiseAug', pnaVal);
   state.video.prefixNoiseAug = pnaVal;
@@ -387,6 +389,7 @@ export async function saveCurrentAsRecipe() {
     spark_min_rows: document.getElementById('pvMinRows').value ? Number(document.getElementById('pvMinRows').value) : null,
     step_cache: document.getElementById('pvStepCache').value,
     spectral: document.getElementById('pvSpectral')?.value || state.video.spectral || 'off',
+    ref_tokens: state.video.refTokens || 'full',
     prefix_noise_aug: numOr(document.getElementById('pvPrefixNoiseAug')?.value, 0) > 0 ? Math.min(0.5, numOr(document.getElementById('pvPrefixNoiseAug')?.value, 0)) : null,
     window_mode: document.getElementById('pvWinMode').value,
     guidance: document.getElementById('pvGuidance')?.value?.trim() || '',
@@ -793,6 +796,7 @@ function _pqBuildVideoPayload(forSubmit = false) {
     cuda_graph: isPro ? document.getElementById('pvCudaGraph').value : 'auto',
     ref_vlm_drop: isPro ? document.getElementById('pvRefVlmDrop').value : 'auto',
     ref_cache: isPro ? (document.getElementById('pvRefCache')?.value || 'off') : 'off',
+    ref_tokens: state.video.refTokens || 'full',
     crf: isPro ? Math.round(numOr(document.getElementById('pvCrf').value, 16)) : 16,
     pix_fmt: isPro ? document.getElementById('pvPixFmt').value : 'yuv420p',
     prompt: vsub === 'shots' ? '' : state.video.prompt,
@@ -1157,6 +1161,10 @@ export async function applyFixPatch(patch) {
     ].forEach(([k, id]) => { if (patch[k] != null) { _pqSetVal(id, patch[k]); state.video.proCustomized = true; } });
     if (patch.spectral != null) state.video.spectral = String(patch.spectral);
     if (patch.prefix_noise_aug != null) state.video.prefixNoiseAug = String(patch.prefix_noise_aug);
+    if (patch.ref_tokens != null) {
+      const ptVid = String(patch.ref_tokens || 'full').trim().toLowerCase();
+      state.video.refTokens = (ptVid === 'codec' || ptVid.startsWith('pcrg')) ? ptVid : 'full';
+    }
     if (patch.cfg != null) {
       _pqSetVal('pvCfg', patch.cfg);
       document.getElementById('pvNegWrap').classList.toggle('hidden', Number(patch.cfg) <= 1);

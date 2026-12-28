@@ -117,6 +117,7 @@ export const state = {
     shots: [{ prompt: '', seconds: 5, chain: true }, { prompt: '', seconds: 5, chain: true }],
     prompt: '', aspect: '16:9', mp: '0.98', customW: 1280, customH: 736, seconds: 5, durCustomMode: false,
     audioMode: 'generate', lora: 'auto', loraStr: 1.0, extraLoras: [],
+    refTokens: 'full', // 'full' | 'codec' | 'pcrg[...]' — 生视频 CodecOPSD 参考压缩（配方驱动）
     sparkReblockReuse: 'on', spectral: 'off', prefixNoiseAug: '',
     dualPass: { enabled: false, splitStep: 0, sampler: 'euler', sparkMode: 'off', lora: 'none', loraStrength: 1.0, extraLoras: [] },
     upscaleMode: 'off',

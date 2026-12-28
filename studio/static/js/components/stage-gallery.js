@@ -1163,6 +1163,8 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
       else spVidEl.value = spVal;
       state.video.spectral = spVidEl.value || 'off';
     }
+    const rtVid = String(p.ref_tokens || 'full').trim().toLowerCase();
+    state.video.refTokens = (rtVid === 'codec' || rtVid.startsWith('pcrg')) ? rtVid : 'full';
     const wm = p.window_mode || 'auto';
     document.getElementById('pvWinMode').value = wm;
     document.getElementById('pvWinManualRow').classList.toggle('hidden', wm !== 'manual');

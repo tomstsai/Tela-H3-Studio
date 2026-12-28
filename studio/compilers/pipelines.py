@@ -1935,6 +1935,113 @@ def compile_video_plan(
     ]
     vid_tail_start = len(cmd_prefix_vid) + len(flags)
 
+    # CodecOPSD / PCRG ref-token resolution for 生视频 (mirrors the swap-plan block):
+    # hard engine rule (tela.dll) — windowed MultiDiffusion rejects codec/pcrg ref_tokens.
+    rtok_vid = (getattr(req, "ref_tokens", "full") or "full").strip().lower()
+    want_codec_vid = rtok_vid == "codec"
+    want_pcrg_vid = rtok_vid.startswith("pcrg")
+    eff_ref_tokens_vid = "full"
+    if want_codec_vid or want_pcrg_vid:
+        _has_ref_media_vid = bool(
+            img_refs or all_vid_refs or all_aud_refs or refmod_entries or canvas_p or dub_p or extend_p
+            or req.first_frame.strip() or req.last_frame.strip()
+            or any(sh.get("ref") or sh.get("refmod") or sh.get("refmods") for sh in norm_shots)
+        )
+        if not _has_ref_media_vid:
+            # t2v has no reference media to compress — codec/pcrg would be a no-op.
+            _add_conflict(
+                conflicts,
+                cid="video_reftokens_no_refs",
+                layer="L3",
+                severity="warn",
+                hard=False,
+                message="生视频未提供任何参考素材，参考 Token 裁剪（CodecOPSD / PCRG）无意义，已自动回退全量参考 Token (full)。",
+                fix_label="切回 full",
+                fix_patch={"ref_tokens": "full"},
+            )
+            eff_ref_tokens_vid = "full"
+        elif use_window:
+            _add_conflict(
+                conflicts,
+                cid="window_reftokens_mutex",
+                layer="L4",
+                severity="warn",
+                hard=False,
+                message="长视频分窗与参考 Token 裁剪（CodecOPSD / PCRG）引擎级互斥，执行时将自动回退全量参考 Token (full)。",
+                fix_label="切回 full 参考 Token",
+                fix_patch={"ref_tokens": "full"},
+            )
+            eff_ref_tokens_vid = "full"
+        elif want_codec_vid:
+            codec_file_vid = Path(models_dir) / "loras" / "codecopsd_minimax_h3_ref2va.safetensors" if models_dir else Path()
+            codec_scanned_vid = any(
+                Path(str(l.get("filename") or "")).name.lower() == "codecopsd_minimax_h3_ref2va.safetensors"
+                for l in (scan_vid.get("available_loras") or [])
+            )
+            if doc.get("codec_gazer") is False:
+                _add_conflict(
+                    conflicts,
+                    cid="codecopsd_no_gazer",
+                    layer="L0",
+                    severity="warn",
+                    hard=False,
+                    message="当前 tela 引擎未启用 CodecOPSD 码流分析器 (codec_gazer=false)，已自动回退 full；建议改用 `--ref-cache auto` 获取 1.45× 加速。",
+                    fix_label="改用 DnA 参考缓存 (auto)",
+                    fix_patch={"ref_tokens": "full", "ref_cache": "auto"},
+                )
+                eff_ref_tokens_vid = "full"
+            elif codec_scanned_vid or codec_file_vid.is_file():
+                eff_ref_tokens_vid = "codec"
+            else:
+                _add_conflict(
+                    conflicts,
+                    cid="codecopsd_missing",
+                    layer="L3",
+                    severity="warn",
+                    hard=False,
+                    message="未安装 codecopsd_minimax_h3_ref2va.safetensors，将回退全量参考 Token (full)。",
+                    fix_label="切回 full",
+                    fix_patch={"ref_tokens": "full"},
+                )
+                eff_ref_tokens_vid = "full"
+        elif want_pcrg_vid:
+            # options.cpp: exactly `pcrg[:drop[:sigma]]` with <=2 params, finite floats,
+            # 0 < drop < 1 and 0 <= sigma <= 1. Anything else falls back to full.
+            pcrg_ok = False
+            pcrg_parts = rtok_vid.split(":")
+            if pcrg_parts[0] == "pcrg" and len(pcrg_parts) <= 3:
+                try:
+                    pcrg_drop = float(pcrg_parts[1]) if len(pcrg_parts) >= 2 and pcrg_parts[1].strip() else 0.70
+                    pcrg_sigma = float(pcrg_parts[2]) if len(pcrg_parts) >= 3 and pcrg_parts[2].strip() else 0.40
+                    pcrg_ok = (
+                        math.isfinite(pcrg_drop)
+                        and math.isfinite(pcrg_sigma)
+                        and 0.0 < pcrg_drop < 1.0
+                        and 0.0 <= pcrg_sigma <= 1.0
+                    )
+                except (TypeError, ValueError):
+                    pcrg_ok = False
+            if pcrg_ok:
+                eff_ref_tokens_vid = rtok_vid
+            else:
+                _add_conflict(
+                    conflicts,
+                    cid="pcrg_invalid_params",
+                    layer="L3",
+                    severity="error",
+                    hard=True,
+                    message=f"`--ref-tokens {rtok_vid}` 参数无效：drop 必须在 (0, 1) 内、sigma 必须在 [0, 1] 内（示例 pcrg:0.7:0.4）。",
+                    fix_label="切回 full",
+                    fix_patch={"ref_tokens": "full"},
+                )
+                eff_ref_tokens_vid = "full"
+    if eff_ref_tokens_vid == "codec":
+        # solver_guards forbids codecopsd as the main LoRA — inject it as an extra `:ref` LoRA instead.
+        codec_lora_vid = res_spec_fn("codecopsd_minimax_h3_ref2va.safetensors", scan_vid.get("available_loras", []))
+        cmd += ["--lora", f"{codec_lora_vid.replace(chr(92), '/')}:1.0:ref", "--ref-tokens", "codec"]
+    elif eff_ref_tokens_vid.startswith("pcrg"):
+        cmd += ["--ref-tokens", eff_ref_tokens_vid]
+
     if eff_cfg > 1.0 and neg_prompt_arg:
         cmd += ["--prompt-neg", neg_prompt_arg]
 
@@ -2183,7 +2290,7 @@ def compile_video_plan(
             effective_ckpt=effective_ckpt,
             extra_loras=vid_extra_loras,
             step_cache=req.step_cache,
-            eff_ref_tokens="full",
+            eff_ref_tokens=eff_ref_tokens_vid,
             use_window=use_window,
             submode=submode,
             is_remake=False,
@@ -2425,6 +2532,7 @@ def compile_video_plan(
             "vram_budget": vplan["vram_budget"],
             "audio_arg": audio_arg,
             "ref_cache": req.ref_cache,
+            "ref_tokens": eff_ref_tokens_vid,
             "attn_quant": req.attn_quant,
             "spark_reblock_reuse": srr_vid,
             "upscaler": upscaler_spec,

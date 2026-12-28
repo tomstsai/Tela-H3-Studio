@@ -395,6 +395,7 @@ class VideoGenReq(VideoSwapSharedMixin, PromptInpaintMixin):
     extend_no_audio: bool = False
     extend_soft: bool = False
     ref_items: list[str] = []
+    ref_tokens: str = "full"  # full | codec | pcrg[:drop[:sigma]] — 生视频 CodecOPSD / PCRG 参考 Token 压缩（配方驱动）
     first_frame: str = ""
     last_frame: str = ""
     audio_file: str = ""

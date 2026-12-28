@@ -1175,7 +1175,7 @@ export function onBeginnerRecipeChange(rid) {
 
 export function resetVideoToAuto() {
   activeRecipeId = '';
-  state.video.proCustomized = false; state.video.spectral = 'off';
+  state.video.proCustomized = false; state.video.spectral = 'off'; state.video.refTokens = 'full';
   [
     ['pvCkpt', 'auto'], ['pvDitQuant', 'auto'], ['pvAttnQuant', 'auto'], ['pvVaeDec', 'int8'],
     ['pvRefCache', 'off'], ['pvLoraMode', 'auto'], ['pvLora2', ''], ['pvDwd', ''],
