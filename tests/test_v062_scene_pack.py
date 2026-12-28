@@ -182,6 +182,14 @@ class ScenePackServiceTests(unittest.TestCase):
         parsed = parse_scene_pack_zip(base64.b64decode(res["zip_base64"]))
         self.assertEqual(len(parsed["segments"][0]["pictures"]), MAX_PICTURES)
 
+    def test_total_asset_limit_allows_roundtrip_of_importable_packs(self) -> None:
+        # The importer accepts up to MAX_ZIP_BYTES of uncompressed members; the
+        # exporter total-asset budget must cover that or a freshly imported pack
+        # (e.g. the 181 MB 修灯人 18-segment pack) could not be re-exported.
+        from studio.services import scene_pack as sp_mod
+
+        self.assertGreaterEqual(sp_mod.MAX_TOTAL_ASSET_BYTES, sp_mod.MAX_ZIP_BYTES)
+
     def test_pack_file_name_sanitizes(self) -> None:
         self.assertEqual(pack_file_name("a/b:c*d"), "a_b_c_d.bunnypack.zip")
         self.assertEqual(pack_file_name("   "), "scene-pack.bunnypack.zip")

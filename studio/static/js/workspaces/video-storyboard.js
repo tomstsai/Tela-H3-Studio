@@ -527,9 +527,9 @@ function _spShots() {
   return Array.isArray(state.video.shots) ? state.video.shots : [];
 }
 
-function _spCountRefs(sh) {
+function _spShotRefs(sh) {
   const refs = Array.isArray(sh?.ref) ? sh.ref : (typeof sh?.ref === 'string' && sh.ref.trim() ? [sh.ref] : []);
-  return refs.filter(Boolean).length;
+  return refs.filter(Boolean);
 }
 
 /* Injects the scene-pack panel into both storyboard boxes on demand and keeps the
@@ -539,9 +539,10 @@ function _spRefreshStats() {
   const shots = _spShots();
   let totalSec = 0;
   let refCount = 0;
+  const refUniq = new Set();
   shots.forEach(sh => {
     totalSec += Number(sh?.seconds) || 5;
-    refCount += _spCountRefs(sh);
+    _spShotRefs(sh).forEach(p => { refCount += 1; refUniq.add(String(p)); });
   });
   const total = Math.round(totalSec * 10) / 10;
   _SP_TARGETS.forEach(({ box: boxId, pfx }) => {
@@ -564,7 +565,7 @@ function _spRefreshStats() {
       box.appendChild(panel);
     }
     const stats = document.getElementById(`${pfx}SpStats`);
-    if (stats) stats.textContent = `${shots.length} 镜 · 总时长 ${total}s · 参考图 ${refCount} 张`;
+    if (stats) stats.textContent = `${shots.length} 镜 · 总时长 ${total}s · 参考图 ${refCount} 张${refUniq.size < refCount ? `（去重 ${refUniq.size}）` : ''}`;
   });
 }
 

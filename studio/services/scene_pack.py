@@ -38,7 +38,10 @@ MAX_ASSET_BYTES = 60 * 1024 * 1024
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 MAX_PROMPT_FILE_BYTES = 256 * 1024
 MAX_ZIP_ENTRIES = 512
-MAX_TOTAL_ASSET_BYTES = 150 * 1024 * 1024
+# Round-trip parity: the importer accepts up to MAX_ZIP_BYTES of uncompressed
+# member bytes, so the exporter must allow at least as much or a pack that was
+# just imported could not be re-exported (real-world case: an 181 MB pack).
+MAX_TOTAL_ASSET_BYTES = 200 * 1024 * 1024
 
 _HASH_PREFIX_RE = re.compile(r"^[0-9a-f]{12}_")
 _BAD_FILENAME_RE = re.compile(r'[\\/:*?"<>|\r\n\t]+')
